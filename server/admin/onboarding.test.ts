@@ -1,9 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { ANALYTICS_EVENTS, LANDING_STEP, ONBOARDING_FUNNEL, PAGE_PATH_PROPERTY, PAGE_VIEWED_EVENT } from "@shared/analytics";
+import {
+  ANALYTICS_DOMAIN,
+  ANALYTICS_EVENTS,
+  isRobotUserAgent,
+  LANDING_STEP,
+  oldestUsedVersion,
+  ONBOARDING_FUNNEL,
+  PAGE_DOMAIN_PROPERTY,
+  PAGE_PATH_PROPERTY,
+  PAGE_VIEWED_EVENT,
+} from "@shared/analytics";
 import type { DeviceCounts } from "@shared/admin";
 import {
   answersQuery,
   deviceKind,
+  globsBelow,
+  humanVisitors,
   IN_APP_BROWSERS,
   periodRange,
   readAnswers,
@@ -241,12 +253,13 @@ describe("statsQueries", () => {
     const queries = statsQueries(7, new Date("2026-11-25T09:07:00Z"));
     const param = (query: [string, string][], name: string) => JSON.parse(query.find(([key]) => key === name)![1]);
 
-    expect(param(queries.screensOutsideApps, "s")).toEqual([{ prop: "os", op: "does not contain", values: IN_APP_BROWSERS }]);
+    const humans = humanVisitors(new Date("2026-11-25T09:07:00Z"));
+    expect(param(queries.screensOutsideApps, "s")).toEqual([...humans, { prop: "os", op: "does not contain", values: IN_APP_BROWSERS }]);
     expect(param(queries.screensOutsideApps, "e").group_by).toEqual([
       { type: "event", value: "step" },
       { type: "user", value: "device_type" },
     ]);
-    expect(param(queries.screensInsideApps, "s")).toEqual([{ prop: "os", op: "contains", values: IN_APP_BROWSERS }]);
+    expect(param(queries.screensInsideApps, "s")).toEqual([...humans, { prop: "os", op: "contains", values: IN_APP_BROWSERS }]);
     expect(param(queries.screensInsideApps, "e").group_by).toEqual([{ type: "event", value: "step" }]);
     expect(param(queries.landing, "e")).toMatchObject({
       event_type: PAGE_VIEWED_EVENT,
@@ -266,7 +279,23 @@ describe("statsQueries", () => {
     const landing = JSON.parse(landingTotal.find(([key]) => key === "e")![1]);
     expect(landing.event_type).toBe(PAGE_VIEWED_EVENT);
     expect(landing.filters[0]).toEqual({ subprop_type: "event", subprop_key: PAGE_PATH_PROPERTY, subprop_op: "is", subprop_value: ["/"] });
+    // Only the production site's: not localhost nor a tunnel during development.
+    expect(landing.filters[1]).toEqual({
+      subprop_type: "event",
+      subprop_key: PAGE_DOMAIN_PROPERTY,
+      subprop_op: "is",
+      subprop_value: [ANALYTICS_DOMAIN],
+    });
     expect(landing.group_by).toBeUndefined();
+  });
+
+  test("leaves the robots out of every figure", () => {
+    const now = new Date("2026-11-25T09:07:00Z");
+    const queries = statsQueries(7, now);
+    const segment = (query: [string, string][]) => JSON.parse(query.find(([key]) => key === "s")![1]);
+    for (const query of Object.values(queries)) expect(segment(query)).toEqual(expect.arrayContaining(humanVisitors(now)));
+    expect(segment(screenTimeQuery(7, 0, false, now))).toEqual(humanVisitors(now));
+    expect(segment(answersQuery(7, "profil", now))).toEqual(humanVisitors(now));
   });
 
   test("keeps every onboarding screen: the first one in the funnel, all of them by label", () => {
@@ -278,6 +307,81 @@ describe("statsQueries", () => {
     expect(first.filters[1]).toMatchObject({ subprop_key: "step", subprop_op: "is not" });
     expect(first.filters[1].subprop_value[0]).not.toMatch(/^\d+ \S+$/);
     expect(JSON.parse(screens[0][1]).filters.every((f: { subprop_op: string }) => f.subprop_op === "is not")).toBe(true);
+  });
+});
+
+/** Amplitude's glob match, whole value: `?` one character, `*` any, `[0-2]` a range. */
+const globMatches = (glob: string, value: string) =>
+  new RegExp(`^${glob.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\?/g, ".").replace(/\*/g, ".*")}$`).test(value);
+
+describe("globsBelow", () => {
+  const below = (n: number, value: number) => globsBelow(n).some((glob) => globMatches(glob, String(value)));
+
+  test("matches every whole number below the limit, and none from it", () => {
+    for (const n of [10, 100, 120, 133, 211]) {
+      for (let value = 1; value < 400; value++) expect([n, value, below(n, value)]).toEqual([n, value, value < n]);
+    }
+  });
+
+  test("writes the shortest globs", () => {
+    expect(globsBelow(133)).toEqual(["?", "??", "1[0-2]?", "13[0-2]"]);
+    expect(globsBelow(120)).toEqual(["?", "??", "1[0-1]?"]);
+    expect(globsBelow(211)).toEqual(["?", "??", "1??", "20?", "210"]);
+  });
+});
+
+describe("humanVisitors", () => {
+  // The browsers of the landing page's visitors in Amplitude at the end of November 2026.
+  const isRobot = (os: string) => humanVisitors(new Date("2026-12-01T12:00:00Z"))[0].values.some((glob) => globMatches(glob, os));
+
+  test("leaves out the robots: outdated desktop browsers and those naming themselves", () => {
+    for (const os of ["Chrome 117", "Edge 12", "Chrome 79", "Firefox 109", "HeadlessChrome 150", "Googlebot 2"]) {
+      expect([os, isRobot(os)]).toEqual([os, true]);
+    }
+  });
+
+  test("keeps the visitors, on phones whatever their version", () => {
+    const visitors = ["Chrome 158", "Chrome 156", "Edge 158", "Firefox 161", "Chrome Mobile 136", "Chrome Mobile iOS 158"];
+    for (const os of [...visitors, "Mobile Safari 18", "Mobile Safari 26", "Google 447", "Safari 18"]) {
+      expect([os, isRobot(os)]).toEqual([os, false]);
+    }
+  });
+});
+
+// The browser's side of the same rule (client/src/lib/analytics.ts), on user agents.
+describe("isRobotUserAgent", () => {
+  const now = Date.UTC(2026, 11, 1);
+  const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)";
+
+  test("follows the browsers' versions: two years of releases", () => {
+    expect(oldestUsedVersion("Chrome", now)).toBe(133);
+    expect(oldestUsedVersion("Firefox", now)).toBe(133);
+    expect(oldestUsedVersion("Chrome", Date.UTC(2027, 11, 1))).toBe(146);
+  });
+
+  test("tells the robots: outdated desktop browsers and those naming themselves", () => {
+    const robots = [
+      `${windows} Chrome/42.0.2311.135 Safari/537.36 Edge/12.246`,
+      `${windows} Chrome/79.0.3945.130 Safari/537.36`,
+      `${windows} Chrome/117.0.0.0 Safari/537.36`,
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/109.0",
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/150.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ];
+    for (const userAgent of robots) expect([userAgent, isRobotUserAgent(userAgent, now)]).toEqual([userAgent, true]);
+  });
+
+  test("keeps the visitors, phones whatever their browser's version", () => {
+    const visitors = [
+      `${windows} Chrome/158.0.0.0 Safari/537.36`,
+      `${windows} Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0`,
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (Linux; Android 9; SM-G960F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Mobile Safari/537.36",
+      "Mozilla/5.0 (Linux; Android 12; CUBOT P60) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36",
+    ];
+    for (const userAgent of visitors) expect([userAgent, isRobotUserAgent(userAgent, now)]).toEqual([userAgent, false]);
   });
 });
 

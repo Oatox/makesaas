@@ -76,7 +76,7 @@ export function AdminOnboardingPage() {
     <div className="space-y-4 sm:space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
-          Le parcours des visiteurs, de la landing à l'abonnement.
+          Le parcours des visiteurs, de la landing à l'abonnement, robots exclus.
           {stats && <span className="whitespace-nowrap"> Chiffres d'Amplitude, calculés à {computedAt(stats.computedAt)}.</span>}
         </p>
         <SegmentedControl options={PERIODS} value={period} onValueChange={setPeriod} label="Période" className="self-start sm:self-auto" />

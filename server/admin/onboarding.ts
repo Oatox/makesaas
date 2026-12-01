@@ -1,11 +1,16 @@
 import { z } from "zod";
 import {
+  ANALYTICS_DOMAIN,
   ANALYTICS_EVENTS,
+  DESKTOP_BROWSERS,
   LANDING_STEP,
+  oldestUsedVersion,
   ONBOARDING_FUNNEL,
   ONBOARDING_PROPERTY_PREFIX,
+  PAGE_DOMAIN_PROPERTY,
   PAGE_PATH_PROPERTY,
   PAGE_VIEWED_EVENT,
+  ROBOT_BROWSER_NAMES,
 } from "@shared/analytics";
 import type {
   AdminOnboardingScreen,
@@ -27,6 +32,7 @@ import { logger } from "../lib/logger";
  * then, for a screen opened, the time visitors stay on it and the answers to its questions. Read from
  * Amplitude's Dashboard REST API with the project's keys (VITE_AMPLITUDE_API_KEY and the server-only
  * AMPLITUDE_SECRET_KEY). Kept a few minutes: each query counts against Amplitude's rate limit.
+ * Robots are left out of every figure (humanVisitors).
  */
 
 const CACHE_MS = 5 * 60 * 1000;
@@ -52,6 +58,37 @@ const eventFilter = (key: string, op: string, value: string, type: EventFilter["
   subprop_op: op,
   subprop_value: [value],
 });
+
+/** A condition on the visitors counted (Amplitude's segment `s`: all of them apply). */
+type SegmentCondition = { prop: string; op: string; values: string[] };
+
+/** The globs of the whole numbers below `n`: "?", "??", "1[0-2]?" and "13[0-2]" for 133. */
+export function globsBelow(n: number): string[] {
+  const digits = String(n);
+  const globs: string[] = [];
+  for (let length = 1; length < digits.length; length++) globs.push("?".repeat(length));
+  digits.split("").forEach((char, index) => {
+    const digit = Number(char);
+    const lowest = index === 0 ? 1 : 0;
+    if (digit <= lowest) return;
+    const range = digit - 1 === lowest ? String(lowest) : `[${lowest}-${digit - 1}]`;
+    globs.push(digits.slice(0, index) + range + "?".repeat(digits.length - index - 1));
+  });
+  return globs;
+}
+
+/**
+ * The visitors only, robots left out by their browser as Amplitude names it (`os`): one naming
+ * itself ("HeadlessChrome 150"), or a desktop browser older than anyone uses ("Edge 12", "Chrome 79",
+ * "Chrome 117"; oldestUsedVersion). The browser no longer sends their visits (isRobotUserAgent), but
+ * those sent before stay in Amplitude, and robots can slip past it.
+ */
+export function humanVisitors(now: Date): SegmentCondition[] {
+  const outdated = DESKTOP_BROWSERS.flatMap((browser) =>
+    globsBelow(oldestUsedVersion(browser, now.getTime())).map((glob) => `${browser} ${glob}`),
+  );
+  return [{ prop: "os", op: "glob does not match", values: [...outdated, ...ROBOT_BROWSER_NAMES.map((name) => `*${name}*`)] }];
+}
 
 /**
  * Amplitude answers a query it has already computed from its own cache, for up to 2 hours, even as new
@@ -269,31 +306,35 @@ const screenEvent = (number: number, fresh: EventFilter): QueryEvent => ({
   filters: [eventFilter("step_number", "is", String(number)), fresh],
 });
 
-/** A funnel over the period: its steps in this order, within the conversion window. */
-const funnelParams = (events: QueryEvent[], start: string, end: string): [string, string][] => [
+/** A funnel over the period, of the visitors in `segment`: its steps in this order, within the conversion window. */
+const funnelParams = (events: QueryEvent[], start: string, end: string, segment: SegmentCondition[]): [string, string][] => [
   ...events.map((event): [string, string] => ["e", JSON.stringify(event)]),
   ["start", start],
   ["end", end],
   ["mode", "ordered"],
   ["n", "active"],
   ["cs", String(CONVERSION_WINDOW_SECONDS)],
+  ["s", JSON.stringify(segment)],
 ];
 
-/** Visitors over the whole period (by month, collapsed), up to 1000 groups (screens x device types). */
-const segmentationParams = (events: QueryEvent[], start: string, end: string, more: [string, string][] = []): [string, string][] => [
+/**
+ * The visitors in `segment` over the whole period (by month, collapsed), up to 1000 groups (screens x
+ * device types).
+ */
+const segmentationParams = (events: QueryEvent[], start: string, end: string, segment: SegmentCondition[]): [string, string][] => [
   ...events.map((event, index): [string, string] => [index === 0 ? "e" : `e${index + 1}`, JSON.stringify(event)]),
   ["m", "uniques"],
   ["start", start],
   ["end", end],
   ["i", "30"],
   ["limit", "1000"],
-  ...more,
+  ["s", JSON.stringify(segment)],
 ];
 
-/** The landing page's views: autocapture's page views of "/". */
+/** The landing page's views: autocapture's page views of "/" on the production site (not in development). */
 const landingViews = (fresh: EventFilter): QueryEvent => ({
   event_type: PAGE_VIEWED_EVENT,
-  filters: [eventFilter(PAGE_PATH_PROPERTY, "is", "/"), fresh],
+  filters: [eventFilter(PAGE_PATH_PROPERTY, "is", "/"), eventFilter(PAGE_DOMAIN_PROPERTY, "is", ANALYTICS_DOMAIN), fresh],
 });
 
 /**
@@ -304,6 +345,7 @@ const landingViews = (fresh: EventFilter): QueryEvent => ({
 export function statsQueries(days: OnboardingStatsPeriod, now = new Date()) {
   const { start, end } = periodRange(days, now);
   const fresh = freshnessFilter(now.getTime());
+  const humans = humanVisitors(now);
 
   const funnelEvents: QueryEvent[] = ORDERED_STEPS.map((step) => ({
     event_type: step.event,
@@ -328,14 +370,11 @@ export function statsQueries(days: OnboardingStatsPeriod, now = new Date()) {
       ],
     }),
   });
-  const inApps = (op: "contains" | "does not contain"): [string, string] => [
-    "s",
-    JSON.stringify([{ prop: "os", op, values: IN_APP_BROWSERS }]),
-  ];
-  const segmentation = (event: QueryEvent, ...more: [string, string][]) => segmentationParams([event], start, end, more);
+  const inApps = (op: "contains" | "does not contain"): SegmentCondition => ({ prop: "os", op, values: IN_APP_BROWSERS });
+  const segmentation = (event: QueryEvent, ...more: SegmentCondition[]) => segmentationParams([event], start, end, [...humans, ...more]);
 
   return {
-    funnel: funnelParams(funnelEvents, start, end),
+    funnel: funnelParams(funnelEvents, start, end, humans),
     screens: segmentation(screensEvent()),
     screensOutsideApps: segmentation(screensEvent(true), inApps("does not contain")),
     screensInsideApps: segmentation(screensEvent(), inApps("contains")),
@@ -398,6 +437,7 @@ export function answersQuery(days: OnboardingStatsPeriod, key: string, now = new
     ],
     start,
     end,
+    humanVisitors(now),
   );
 }
 
@@ -438,7 +478,7 @@ export function screenTimeQuery(days: OnboardingStatsPeriod, number: number, las
   const fresh = freshnessFilter(now.getTime());
   const screen = number === 0 ? landingViews(fresh) : screenEvent(number, fresh);
   const after = last ? { event_type: ANALYTICS_EVENTS.onboardingCompleted } : screenEvent(number + 1, fresh);
-  return funnelParams([screen, after], start, end);
+  return funnelParams([screen, after], start, end, humanVisitors(now));
 }
 
 /** The entry kept under `key` for a few minutes, or the one computed now. */

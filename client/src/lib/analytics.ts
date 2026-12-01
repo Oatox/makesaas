@@ -1,4 +1,4 @@
-import { ANALYTICS_EVENTS, type AnalyticsEvent } from "@shared/analytics";
+import { ANALYTICS_DOMAIN, ANALYTICS_EVENTS, isRobotUserAgent, type AnalyticsEvent } from "@shared/analytics";
 import { AUTH_CONFIG } from "@/config/auth";
 
 type Amplitude = typeof import("@amplitude/unified");
@@ -6,7 +6,8 @@ type UserProperties = Record<string, string | number | string[]>;
 
 /**
  * Product analytics with Amplitude (events in shared/analytics.ts). The project API key is public
- * (ingestion only, it ships in the bundle): VITE_AMPLITUDE_API_KEY. Without it nothing is sent. The
+ * (ingestion only, it ships in the bundle): VITE_AMPLITUDE_API_KEY. Without it nothing is sent, nor
+ * outside the production site (ANALYTICS_DOMAIN) or from a robot (isMeasuredVisit). The
  * SDK is loaded apart from the page (and never in the prerender): calls made before it is there wait
  * for it.
  */
@@ -36,13 +37,26 @@ function publicPageRules(origin: string) {
   return [...landing, ...PUBLIC_PAGES.map((path) => `${origin}${path}*`)].map((match) => ({ match, maskLevel: "medium" as const }));
 }
 
-/** Starts Amplitude once, in the browser entry. */
+/**
+ * Only real visitors of the production site are measured: not development (localhost, a tunnel),
+ * nor robots, whether driven by a script (`navigator.webdriver`) or known by their user agent.
+ */
+function isMeasuredVisit(): boolean {
+  if (window.location.hostname !== ANALYTICS_DOMAIN) {
+    console.info(`[amplitude] off on ${window.location.hostname}: only ${ANALYTICS_DOMAIN} is measured`);
+    return false;
+  }
+  return !navigator.webdriver && !isRobotUserAgent(navigator.userAgent);
+}
+
+/** Starts Amplitude once, in the browser entry (never for a visit that is not measured). */
 export function initAnalytics() {
   if (typeof window === "undefined" || pending) return;
   if (!API_KEY) {
     console.warn("[amplitude] VITE_AMPLITUDE_API_KEY is not set — no events will be sent");
     return;
   }
+  if (!isMeasuredVisit()) return;
   pending = [];
 
   import("@amplitude/unified")

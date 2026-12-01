@@ -28,9 +28,64 @@ export const ANALYTICS_EVENTS = {
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[keyof typeof ANALYTICS_EVENTS];
 
-/** The page views of the SDK's autocapture, and their path ("/" for the landing page). */
+/** The page views of the SDK's autocapture, their path ("/" for the landing page) and their domain. */
 export const PAGE_VIEWED_EVENT = "[Amplitude] Page Viewed";
 export const PAGE_PATH_PROPERTY = "[Amplitude] Page Path";
+export const PAGE_DOMAIN_PROPERTY = "[Amplitude] Page Domain";
+
+/**
+ * The production site: only its visits are measured (client/src/lib/analytics.ts), and the admin
+ * counts only its landing page's views (server/admin/onboarding.ts), not those of localhost or of a
+ * tunnel during development.
+ */
+export const ANALYTICS_DOMAIN = "makesaas.app";
+
+/**
+ * Robots that render pages (search engines, scanners, previews) run the SDK like a browser: their
+ * visits are left out, in the browser (isRobotUserAgent) and in the admin's figures (the names and
+ * outdated versions below, on Amplitude's `os`: "HeadlessChrome 150", "Edge 12", "Chrome 79").
+ */
+export const ROBOT_BROWSER_NAMES = ["Headless", "bot", "Bot", "crawler", "Crawler", "spider", "Spider"];
+
+/** The desktop browsers whose old versions robots borrow, as Amplitude names them ("Chrome 117"). */
+export type DesktopBrowser = "Chrome" | "Edge" | "Firefox";
+export const DESKTOP_BROWSERS: DesktopBrowser[] = ["Chrome", "Edge", "Firefox"];
+
+const RELEASE_CYCLE_MS = 28 * 24 * 60 * 60 * 1000;
+/** A known release of each: they ship a major version every 4 weeks (Edge follows Chrome's numbers). */
+const KNOWN_RELEASES = {
+  chrome: { version: 120, at: Date.UTC(2023, 11, 5) },
+  firefox: { version: 121, at: Date.UTC(2023, 11, 19) },
+};
+/** Two years of releases: desktop browsers update themselves, so nobody browses with an older one. */
+const OUTDATED_AFTER_RELEASES = 26;
+
+/**
+ * The oldest version of a desktop browser still counted as a visitor's: an older one is a robot
+ * borrowing its name (Chrome 133 at the end of 2026). Computed from the release cycle, so that it
+ * follows the versions without being updated.
+ */
+export function oldestUsedVersion(browser: DesktopBrowser, now = Date.now()): number {
+  const known = browser === "Firefox" ? KNOWN_RELEASES.firefox : KNOWN_RELEASES.chrome;
+  return known.version + Math.floor((now - known.at) / RELEASE_CYCLE_MS) - OUTDATED_AFTER_RELEASES;
+}
+
+/** Robots naming themselves in their user agent (Googlebot, HeadlessChrome, Lighthouse...). */
+const ROBOT_USER_AGENT = /bot\/|googlebot|bingbot|adsbot|crawler|spider|slurp|headless|lighthouse|pingdom|facebookexternalhit|google-/i;
+
+/**
+ * Whether a user agent is a robot's: one naming itself, or a desktop browser older than anyone
+ * uses (Chrome 79, "Edge 12": a Chrome 42 inside). Phones and tablets are never judged on their
+ * version: old devices keep old browsers.
+ */
+export function isRobotUserAgent(userAgent: string, now = Date.now()): boolean {
+  if (ROBOT_USER_AGENT.test(userAgent)) return true;
+  if (/mobi|android|iphone|ipad|ipod/i.test(userAgent)) return false;
+  const chrome = /Chrome\/(\d+)/.exec(userAgent);
+  if (chrome) return Number(chrome[1]) < oldestUsedVersion("Chrome", now);
+  const firefox = /Firefox\/(\d+)/.exec(userAgent);
+  return firefox ? Number(firefox[1]) < oldestUsedVersion("Firefox", now) : false;
+}
 
 export type FunnelStep = {
   /** An event of the app, or autocapture's page view. */
