@@ -1,10 +1,11 @@
 import { Clapperboard, Disc3, Lightbulb, Rocket, TrendingUp, type LucideIcon } from "lucide-react";
 
 /**
- * Marketing tools of the admin (/admin/marketing): each one opens at /admin/marketing/<id>.
+ * Marketing tools, in the admin (/admin/marketing) and public (/marketing, no account needed): each
+ * one opens at <that page>/<id>.
  * A tool is a standalone page under client/public/tools, embedded in an iframe. To add one, drop its
  * files there and add an entry here. Inside the tool, posting { type: "marketing-tool:home" } to the
- * parent window (e.g. on Escape) brings the admin back to the list.
+ * parent window (e.g. on Escape) brings the visitor back to the list.
  */
 export type MarketingTool = {
   id: string;
@@ -29,7 +30,7 @@ export const MARKETING_TOOLS: MarketingTool[] = [
     description:
       "Passions, temps, banque et objectif, puis le site qui se crée sous tes yeux et les paiements qui tombent. À filmer : araignée sur l'écran (A), écran tourné comme un téléphone (T).",
     icon: Rocket,
-    src: "/tools/onboarding/index.html?v=17",
+    src: "/tools/onboarding/index.html?v=18",
   },
   {
     id: "onboarding-potentiel",
@@ -37,7 +38,7 @@ export const MARKETING_TOOLS: MarketingTool[] = [
     description:
       "Objectif, paiements, échéance, sans te montrer, marketing, puis le potentiel chiffré et le site qui se crée sous tes yeux. Touches 1 à 4 pour répondre, idée suivante (I), araignée (A), écran tourné (T).",
     icon: TrendingUp,
-    src: "/tools/onboarding-potentiel/index.html?v=6",
+    src: "/tools/onboarding-potentiel/index.html?v=8",
   },
   {
     id: "onboarding-idee",
@@ -45,7 +46,7 @@ export const MARKETING_TOOLS: MarketingTool[] = [
     description:
       "Ce que tu aimes, ton objectif, l'idée trouvée (les noms qui défilent, puis sa carte), son prompt, Claude qui construit le site dans son chat, puis le site qui défile pendant que les paiements tombent. Entrée pour avancer, araignée (A), écran tourné (T).",
     icon: Lightbulb,
-    src: "/tools/onboarding-idee/index.html?v=9",
+    src: "/tools/onboarding-idee/index.html?v=10",
   },
   {
     id: "onboarding-marketing",
@@ -53,7 +54,7 @@ export const MARKETING_TOOLS: MarketingTool[] = [
     description:
       "Le 3, puis ton marketing qui se génère : les vidéos TikTok de ton idée qui se créent sur son compte, puis, publiées, leurs vues qui s'envolent. Entrée pour avancer, araignée (A), écran tourné (T).",
     icon: Clapperboard,
-    src: "/tools/onboarding-idee/index.html?marketing&v=9",
+    src: "/tools/onboarding-idee/index.html?marketing&v=10",
   },
 ];
 

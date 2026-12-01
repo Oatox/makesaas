@@ -2,8 +2,11 @@ import { Link } from "wouter";
 import { ArrowRight } from "lucide-react";
 import { MARKETING_TOOLS } from "@/config/marketing-tools";
 
-/** /admin/marketing: the marketing tools to pick from, each card with a live preview of the tool. */
-export function AdminMarketingPage() {
+/**
+ * The marketing tools to pick from, each card with a live preview of the tool; a card opens it at
+ * `<basePath>/<id>`. Shown in the admin (/admin/marketing) and publicly (/marketing).
+ */
+export function MarketingToolList({ basePath }: { basePath: string }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">Choisis un outil pour l'ouvrir en grand.</p>
@@ -11,7 +14,7 @@ export function AdminMarketingPage() {
         {MARKETING_TOOLS.map((tool) => (
           <Link
             key={tool.id}
-            href={`/admin/marketing/${tool.id}`}
+            href={`${basePath}/${tool.id}`}
             className="group overflow-hidden rounded-2xl border border-border bg-background/40 transition-colors hover:border-foreground/20"
           >
             {/* Live preview: the tool itself, shrunk, not interactive */}

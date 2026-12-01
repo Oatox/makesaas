@@ -7,5 +7,6 @@ Disallow: /settings
 Disallow: /admin
 Disallow: /api/
 Disallow: /tools/
+Disallow: /marketing
 
 Sitemap: https://makesaas.app/sitemap.xml

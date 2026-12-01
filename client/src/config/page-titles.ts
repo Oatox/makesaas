@@ -21,6 +21,7 @@ const TITLE_BY_PATH: Record<string, string> = {
   "/admin/onboarding": "Onboarding",
   "/admin/pipeline": "Pipelines IA",
   "/admin/marketing": "Marketing",
+  "/marketing": "Marketing",
   "/mentions-legales": "Mentions légales",
   "/cgu": "CGU",
   "/cgv": "CGV",
@@ -31,8 +32,8 @@ export function getPageTitle(location: string): string | undefined {
   if (location.startsWith("/admin/users/")) return "Détail utilisateur";
   if (location.startsWith("/discussions/")) return "Discussions";
   if (location.startsWith("/acquisition/contenu/")) return "Création de contenu";
-  if (location.startsWith("/admin/marketing/")) {
-    return getMarketingTool(location.slice("/admin/marketing/".length))?.title ?? "Marketing";
+  for (const base of ["/admin/marketing/", "/marketing/"]) {
+    if (location.startsWith(base)) return getMarketingTool(location.slice(base.length))?.title ?? "Marketing";
   }
   if (location.startsWith("/admin/pipeline/")) {
     return getPipelineConfig(location.slice("/admin/pipeline/".length))?.label ?? "Pipelines IA";

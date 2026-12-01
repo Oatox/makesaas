@@ -224,6 +224,11 @@
   border-radius: 13px;
 }
 
+/* Two by two (the payments): the logo above the name. */
+.choices.duo .bank-logo {
+  margin-bottom: 14px;
+}
+
 .key {
   position: absolute;
   top: 10px;

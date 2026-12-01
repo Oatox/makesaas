@@ -440,20 +440,72 @@ window.FO_KIT = (() => {
   /** How far around the buttons the mouse shows them, in px. */
   const CONTROLS_REACH = 48;
 
+  /** The controls' own drawings (stroked, in the current text color). */
+  const CONTROL_SVG = {
+    settings:
+      '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" />',
+    full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />',
+    restart: '<path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 3v6h6" />',
+    soundOn: '<path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />',
+    soundOff: '<path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9l5 6M22 9l-5 6" />',
+    spider:
+      '<circle cx="12" cy="8.6" r="2.2" /><ellipse cx="12" cy="15" rx="3" ry="3.8" /><path d="M10.3 7.6 7 5 5.6 1.8M13.7 7.6 17 5l1.4-3.2M10 9.4 5.6 8.4 2.6 5.2M14 9.4l4.4-1 3-3.2M10.2 10.6 5.6 12.4 3 16.4M13.8 10.6l4.6 1.8 2.6 4M10.6 12 7.6 16.6l-1 4.8M13.4 12l3 4.6 1 4.8" />',
+    turn: '<rect x="8" y="3" width="8" height="14" rx="1.8" /><path d="M11 14.5h2" /><path d="M3.5 13a8.5 8.5 0 0 0 6 7.8" /><path d="m7 22 2.8-1.2L8.6 18" />',
+    idea: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" />',
+  };
+  const controlSvg = (name, cls = "") =>
+    `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 24 24" aria-hidden="true">${CONTROL_SVG[name] ?? ""}</svg>`;
+
+  /** The turned screen's ways (turn.js: -90 for a screen turned clockwise), as the menu says them. */
+  const TURN_LABELS = { 0: "Non", [-90]: "Sens horaire", 90: "Sens inverse" };
+
   /**
-   * The buttons in the corner and the keys: R restart, M sound, A spider (spider.js), T turned screen
-   * (turn.js), F fullscreen, Escape out of it or back to the list. `onKey` gets the other keys pressed
-   * without a modifier.
+   * In the corner, two buttons: the settings (a menu: restart, the page's own actions, sound, spider,
+   * turned screen) and fullscreen. The keys do the same: R restart, M sound, A spider (spider.js),
+   * T turned screen (turn.js), F fullscreen, Escape closes the menu, then leaves fullscreen or goes
+   * back to the list. `actions` are the page's own items of the menu ({ id, label, key, icon, run },
+   * `icon` from CONTROL_SVG), under "Recommencer", their key included; `onKey` gets the other keys
+   * pressed without a modifier.
    *
    * Out of the video: shown a moment when the page opens, then only while the mouse is in their corner
-   * (clicking the onboarding never brings them). On a touch screen, a tap shows them a moment.
+   * or the menu is open (clicking the onboarding never brings them). On a touch screen, a tap shows
+   * them a moment.
    */
-  function controls({ restart, onKey = () => {} }) {
+  function controls({ restart, actions = [], onKey = () => {} }) {
     const bar = document.getElementById("controls");
     const spider = window.FO_SPIDER;
+
+    const item = ({ id, label, key, svg, role = "menuitem", end = "" }) => `
+      <button type="button" role="${role}" data-action="${id}">
+        ${svg}<span class="controls-label">${esc(label)}</span>${end}<kbd>${esc(key)}</kbd>
+      </button>`;
+    const sw = '<span class="controls-switch" aria-hidden="true"></span>';
+    bar.innerHTML = `
+      <button type="button" class="controls-btn" id="btnSettings" title="Réglages" aria-label="Réglages" aria-haspopup="menu" aria-expanded="false" aria-controls="controlsMenu">${controlSvg("settings")}</button>
+      <button type="button" class="controls-btn" id="btnFull" title="Plein écran (F)" aria-label="Plein écran">${controlSvg("full")}</button>
+      <div class="controls-menu" id="controlsMenu" role="menu" aria-label="Réglages">
+        ${item({ id: "restart", label: "Recommencer", key: "R", svg: controlSvg("restart") })}
+        ${actions.map((a) => item({ id: a.id, label: a.label, key: a.key, svg: controlSvg(a.icon) })).join("")}
+        <div class="controls-sep" role="separator"></div>
+        ${item({ id: "sound", label: "Son", key: "M", svg: controlSvg("soundOn", "ico-on") + controlSvg("soundOff", "ico-off"), role: "menuitemcheckbox", end: sw })}
+        ${item({ id: "spider", label: "Araignée", key: "A", svg: controlSvg("spider"), role: "menuitemcheckbox", end: sw })}
+        ${item({ id: "turn", label: "Écran tourné", key: "T", svg: controlSvg("turn"), end: '<span class="controls-value"></span>' })}
+      </div>`;
+    const settingsButton = bar.querySelector("#btnSettings");
+    const menu = bar.querySelector("#controlsMenu");
+    const entry = (id) => menu.querySelector(`[data-action="${id}"]`);
+
+    /** The menu says the state of the sound, the spider and the turned screen (keys change them too). */
+    const refresh = () => {
+      entry("sound").setAttribute("aria-checked", String(!document.body.classList.contains("muted")));
+      entry("spider").setAttribute("aria-checked", String(document.body.classList.contains("spider-on")));
+      entry("turn").querySelector(".controls-value").textContent = TURN_LABELS[turned.turn] ?? TURN_LABELS[0];
+    };
+
     let idleTimer = 0;
     let near = false;
-    const show = (visible) => bar.classList.toggle("idle", !visible);
+    let open = false;
+    const show = (visible) => bar.classList.toggle("idle", !visible && !open);
     const wake = () => {
       show(true);
       clearTimeout(idleTimer);
@@ -486,22 +538,61 @@ window.FO_KIT = (() => {
     });
     wake();
 
-    document.getElementById("btnRestart").addEventListener("click", restart);
-    document.getElementById("btnSound").addEventListener("click", () => sound.toggle());
-    document.getElementById("btnSpider").addEventListener("click", () => spider.toggle());
-    document.getElementById("btnTurn").addEventListener("click", () => turned.next());
-    document.getElementById("btnFull").addEventListener("click", () => turned.fullscreen());
+    /** Opens or closes the menu. Closed, no button of the corner keeps the focus: Enter is the onboarding's. */
+    const setOpen = (value) => {
+      if (open === value) return;
+      open = value;
+      bar.classList.toggle("open", open);
+      settingsButton.setAttribute("aria-expanded", String(open));
+      if (open) {
+        refresh();
+        show(true);
+      } else {
+        if (bar.contains(document.activeElement)) document.activeElement.blur();
+        show(near);
+      }
+    };
+    settingsButton.addEventListener("click", () => setOpen(!open));
+    // A press anywhere else closes it (that press still does what it does on the onboarding).
+    window.addEventListener("pointerdown", (event) => open && !bar.contains(event.target) && setOpen(false), {
+      capture: true,
+    });
 
+    const run = {
+      restart: () => {
+        setOpen(false);
+        restart();
+      },
+      sound: () => sound.toggle(),
+      spider: () => spider.toggle(),
+      turn: () => turned.next(),
+      ...Object.fromEntries(actions.map((a) => [a.id, a.run])),
+    };
+    menu.addEventListener("click", (event) => {
+      const action = event.target.closest("[data-action]")?.dataset.action;
+      if (!action) return;
+      run[action]();
+      refresh();
+    });
+    bar.querySelector("#btnFull").addEventListener("click", (event) => {
+      setOpen(false);
+      if (event.detail) event.currentTarget.blur(); // clicked: Enter stays the onboarding's
+      turned.fullscreen();
+    });
+
+    const keys = { r: "restart", m: "sound", a: "spider", t: "turn" };
+    for (const a of actions) keys[a.key.toLowerCase()] = a.id;
     window.addEventListener("keydown", (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === "r") restart();
-      else if (key === "m") sound.toggle();
-      else if (key === "a") spider.toggle();
-      else if (key === "t") turned.next();
-      else if (key === "f") turned.fullscreen();
-      else if (event.key === "Escape") turned.escape();
-      else onKey(event);
+      if (keys[key]) {
+        run[keys[key]]();
+        refresh();
+      } else if (key === "f") turned.fullscreen();
+      else if (event.key === "Escape") {
+        if (open) setOpen(false);
+        else turned.escape();
+      } else onKey(event);
     });
   }
 

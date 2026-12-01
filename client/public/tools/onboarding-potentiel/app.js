@@ -250,6 +250,7 @@
       iconName: "credit-card",
       kicker: "Tes paiements",
       title: "Sur quoi tu veux recevoir tes paiements ?",
+      layout: "duo",
       logos: true,
     });
   }
@@ -484,8 +485,8 @@
 
   controls({
     restart,
+    actions: [{ id: "idea", label: "Idée suivante", key: "I", icon: "idea", run: nextIdea }],
     onKey(event) {
-      if (event.key.toLowerCase() === "i") return nextIdea();
       const step = main.firstElementChild;
       if (!step || step.classList.contains("leaving")) return;
       if (/^[1-9]$/.test(event.key)) step.querySelector(`[data-key="${event.key}"]`)?.click();
@@ -499,7 +500,6 @@
       }
     },
   });
-  document.getElementById("btnIdea").addEventListener("click", nextIdea);
   btnBack.addEventListener("click", () => stepIndex > 0 && show(stepIndex - 1));
 
   show(0);

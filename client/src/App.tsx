@@ -25,6 +25,7 @@ const Today = React.lazy(() => import("@/pages/Today"));
 const AdminPage = React.lazy(() => import("@/pages/Admin"));
 const Settings = React.lazy(() => import("@/pages/Settings"));
 const Subscribe = React.lazy(() => import("@/pages/Subscribe"));
+const Marketing = React.lazy(() => import("@/pages/Marketing"));
 import { getPageTitle } from "@/config/page-titles";
 import { PUBLIC_PAGES } from "@/config/seo";
 import MentionsLegales from "@/pages/MentionsLegales";
@@ -135,6 +136,18 @@ function Router() {
       <Route path="/confidentialite" component={Confidentialite} />
       
       <Route path={AUTH_CONFIG.ONBOARDING_PATH} component={OnboardingPage} />
+      {/* The marketing tools, open to anyone with the link (the same as the admin's). */}
+      <Route path="/marketing/:toolId?">
+        <React.Suspense
+          fallback={
+            <div className="flex h-screen w-full items-center justify-center">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+          }
+        >
+          <Marketing />
+        </React.Suspense>
+      </Route>
       <Route path={AUTH_CONFIG.SUBSCRIBE_PATH}>
         <React.Suspense
           fallback={

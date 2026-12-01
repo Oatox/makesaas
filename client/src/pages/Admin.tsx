@@ -5,9 +5,9 @@ import { AdminDashboardPage } from "@/components/admin/dashboard/AdminDashboardP
 import { AdminUsersPage } from "@/components/admin/users/AdminUsersPage";
 import { AdminUserDetailsPage } from "@/components/admin/users/AdminUserDetailsPage";
 import { AdminPipelinePage } from "@/components/admin/pipeline/AdminPipelinePage";
-import { AdminMarketingPage } from "@/components/admin/marketing/AdminMarketingPage";
 import { AdminOnboardingPage } from "@/components/admin/onboarding/AdminOnboardingPage";
-import { MarketingToolPage } from "@/components/admin/marketing/MarketingToolPage";
+import { MarketingToolList } from "@/components/marketing/MarketingToolList";
+import { MarketingToolPage } from "@/components/marketing/MarketingToolPage";
 
 export default function AdminPage() {
   const { isAdmin } = useAuth();
@@ -41,11 +41,11 @@ export default function AdminPage() {
   }
 
   if (isMarketingPage) {
-    return <AdminMarketingPage />;
+    return <MarketingToolList basePath="/admin/marketing" />;
   }
 
   if (isMarketingToolPage && toolParams?.toolId) {
-    return <MarketingToolPage toolId={toolParams.toolId} />;
+    return <MarketingToolPage toolId={toolParams.toolId} basePath="/admin/marketing" />;
   }
 
   if (isUserDetailsPage && params?.id) {

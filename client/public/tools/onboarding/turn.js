@@ -1,6 +1,6 @@
 /*
  * Turned screen: to film the fake onboarding on a computer screen stood on its side, as if it were a
- * phone. T (or the button) turns the page a quarter turn one way, then the other, then back; the
+ * phone. T (or the tool's menu) turns the page a quarter turn one way, then the other, then back; the
  * choice is remembered on this device. Turned, this page only holds the onboarding in a phone-sized
  * frame (index.html?phone, so it gets the phone layout), turned and enlarged to fill the screen.
  *
@@ -124,11 +124,24 @@
       next: () => (outer ? outer.next() : next()),
       fullscreen: () => (outer ? outer.fullscreen() : toggleFullscreen()),
       escape: () => (outer ? outer.escape() : escape()),
+      get turn() {
+        return outer ? outer.turn : turn;
+      },
     };
     return;
   }
 
-  window.FO_TURN = { holder, pixelRatio, next, fullscreen: toggleFullscreen, escape };
+  window.FO_TURN = {
+    holder,
+    pixelRatio,
+    next,
+    fullscreen: toggleFullscreen,
+    escape,
+    /** The way the screen is turned now (one of TURNS), for the tool's menu. */
+    get turn() {
+      return turn;
+    },
+  };
   // A new page starts in the admin's frame: the one before may have filled the window, then reloaded (T).
   if (embedded) window.parent.postMessage({ type: "marketing-tool:unfill" }, location.origin);
   if (!holder) return;
