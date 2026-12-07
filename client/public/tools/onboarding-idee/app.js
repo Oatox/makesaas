@@ -36,6 +36,7 @@
     loop,
     typewrite,
     sound,
+    say,
     confetti,
     rollingAmount,
     controls,
@@ -153,6 +154,7 @@
       </section>`);
 
     header(step, "Qu'est-ce que tu aimes dans la vie ?");
+    say("passions");
     const button = step.querySelector(".btn-primary");
 
     step.querySelectorAll(".tile").forEach((tile) => {
@@ -211,6 +213,7 @@
       </section>`);
 
     header(step, "Combien tu veux gagner par mois ?");
+    say("goal");
 
     const range = step.querySelector(".range");
     const word = step.querySelector(".tier-word");
@@ -321,6 +324,7 @@
 
     // As soon as the orb is in.
     later(search, 350);
+    say("find");
     return step;
   }
 
@@ -356,6 +360,7 @@
       sound.launch();
       burstOver(step.querySelector(".idea-card"), { count: 110, colors: [idea.accent] });
     }, 250);
+    say("idea");
     step.querySelector(".btn-primary").addEventListener("click", proceed);
     return step;
   }
@@ -399,6 +404,7 @@
       </section>`);
 
     header(step, "Envoie ça à Claude.");
+    say("prompt");
 
     // The prompt writes itself in, fast.
     const pre = step.querySelector(".pc-text");
@@ -570,6 +576,7 @@
       else if (stage === "done") proceed();
     };
     step.onPaste = paste;
+    say("builder");
     return step;
   }
 
@@ -650,6 +657,7 @@
       button.disabled = false;
       onward.classList.add("in");
       sound.pop();
+      say("site-mk");
     };
     onward?.querySelector(".btn").addEventListener("click", proceed);
 
@@ -687,6 +695,7 @@
     };
 
     async function run() {
+      if (!onward) say("site");
       await sleep(700);
       scrollThrough(6500);
       if (onward) {
@@ -772,6 +781,7 @@
       </section>`);
 
     header(step, "Je crée tes vidéos.");
+    say("videos");
 
     const $ = (selector) => step.querySelector(selector);
     const tiles = Array.from(step.querySelectorAll(".mk-vid"));
@@ -878,6 +888,7 @@
       kicker.textContent = "Tes vidéos sont en ligne";
       replay(kicker.parentElement, "swap");
       typewrite($(".title"), "Elles cartonnent.", { delay: 250 });
+      say("views");
       tiles.forEach((tile, i) => later(() => tile.classList.replace("ready", "live"), i * 120));
       countViews();
 

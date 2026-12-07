@@ -1,0 +1,298 @@
+/* =============================================================================
+   The character beside the fake onboardings (voice.js): his face, talking with his voice, and
+   his words under it. A strip under the site's address on phones (and in the turned phone), on the
+   left of the onboarding on wide screens (.coach-side, set by voice.js when there is room).
+   ========================================================================== */
+
+.coach {
+  --coach: #1e3a8a;
+  --size: 58px;
+  display: none;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 520px;
+  margin: 12px auto 0;
+  padding: 0 20px;
+}
+
+.voice-on .coach {
+  display: flex;
+  animation: coach-in 0.5s var(--spring) both;
+}
+
+@keyframes coach-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@media (min-width: 768px) {
+  .coach {
+    --size: 68px;
+    max-width: 680px;
+    padding: 0 24px;
+  }
+}
+
+/* ---- The face: his photo in a disc, moving with the voice (--level, --tilt) ---- */
+
+.coach-face {
+  --level: 0;
+  --tilt: 0;
+  position: relative;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  transform: translateY(calc(var(--level) * var(--size) * -0.04)) scale(calc(1 + var(--level) * 0.05))
+    rotate(calc(var(--tilt) * 1deg));
+  will-change: transform;
+}
+
+/* A thin ring around his face, orange while he speaks. */
+.coach-pic {
+  position: absolute;
+  inset: 0;
+  padding: calc(var(--size) * 0.025 + 1.5px);
+  border-radius: 50%;
+  background: hsl(0 0% 100% / 0.16);
+  box-shadow: 0 6px 22px -6px rgb(0 0 0 / 0.7);
+  transition: background-color 0.25s;
+  animation: coach-breathe 3.2s ease-in-out infinite;
+}
+
+.coach.talking .coach-pic {
+  background: hsl(var(--primary));
+}
+
+.coach-disc {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, color-mix(in oklab, var(--coach), white 18%), var(--coach));
+}
+
+@keyframes coach-breathe {
+  50% {
+    transform: scale(1.025);
+  }
+}
+
+.coach.talking .coach-pic {
+  animation: none;
+}
+
+.coach-photo,
+.coach-jaw {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* His chin (cut by voice.js below his lips) drops with his voice, over the dark of his mouth. */
+.coach-jaw {
+  transform: translateY(calc(var(--level) * var(--size) * 0.05));
+}
+
+.coach-mouth {
+  position: absolute;
+  height: calc(var(--size) * 0.065);
+  border-radius: 30% 30% 50% 50% / 20% 20% 100% 100%;
+  background: radial-gradient(ellipse at 50% 10%, #5a1d16, #1a0707 75%);
+  opacity: calc(var(--level) * 4);
+}
+
+.coach-photo[hidden],
+.coach-jaw[hidden],
+.coach-mouth[hidden],
+.coach-toon[hidden] {
+  display: none;
+}
+
+/* The cartoon face, while the character has no photo (cast.js): angrier as he gets louder. */
+.coach-toon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.toon-head {
+  fill: #ffcc4d;
+}
+
+.toon-brow {
+  fill: none;
+  stroke: #6b3f12;
+  stroke-width: 4.2;
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.toon-brow-l {
+  transform: rotate(calc(var(--level) * 14deg)) translateY(calc(var(--level) * 2px));
+}
+
+.toon-brow-r {
+  transform: rotate(calc(var(--level) * -14deg)) translateY(calc(var(--level) * 2px));
+}
+
+.toon-eyes {
+  fill: #3d2a12;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.07s;
+}
+
+.coach-toon.blink .toon-eyes {
+  transform: scaleY(0.12);
+}
+
+.toon-mouth {
+  fill: #5b2512;
+}
+
+/* Sound waves out of him while he speaks. */
+.coach-waves {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.coach-waves i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid hsl(var(--primary));
+  opacity: calc(var(--level) * 0.6);
+  transform: scale(calc(1.06 + var(--level) * 0.2));
+}
+
+.coach-waves i + i {
+  opacity: calc(var(--level) * 0.3);
+  transform: scale(calc(1.12 + var(--level) * 0.38));
+}
+
+/* ---- His words: the sentence being said, each word written as it comes ---------- */
+
+.coach-bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px 9px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+  transition: opacity 0.3s;
+}
+
+/* Nothing said yet (audio waits for a first tap): no empty bubble, its room kept. */
+.coach-bubble:has(.coach-line:empty) {
+  visibility: hidden;
+}
+
+/* Its tail, toward the face. */
+.coach-bubble::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -6px;
+  width: 10px;
+  height: 10px;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.coach-name {
+  display: block;
+  color: hsl(var(--primary));
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.coach-line {
+  min-height: 2.6em;
+  margin: 2px 0 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.coach-line span {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.coach-line span.said {
+  opacity: 1;
+}
+
+.coach:not(.talking) .coach-line {
+  opacity: 0.55;
+  transition: opacity 0.6s 0.8s;
+}
+
+@media (min-width: 768px) {
+  .coach-line {
+    font-size: 16px;
+  }
+}
+
+/* ---- Wide screens: beside the onboarding, in the middle of the room on its left ---- */
+
+.coach-side .coach {
+  --gutter: calc((100vw - var(--coach-col, 680px)) / 2);
+  --size: min(190px, calc(var(--gutter) - 90px));
+  position: fixed;
+  z-index: 40;
+  top: calc(50% - var(--size) / 2 - 70px);
+  left: max(16px, calc((var(--gutter) - 280px) / 2));
+  flex-direction: column;
+  gap: 20px;
+  width: min(280px, calc(var(--gutter) - 32px));
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.coach-side .coach-bubble {
+  width: 100%;
+  padding: 10px 14px 12px;
+  text-align: center;
+}
+
+.coach-side .coach-bubble::before {
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%) rotate(135deg);
+}
+
+.coach-side .coach-line {
+  font-size: 19px;
+}
+
+/* The menu's switch and value (kit.js): on while the voice is. */
+.voice-on [data-action="voice"] .controls-switch {
+  background: hsl(var(--primary));
+}
+
+.voice-on [data-action="voice"] .controls-switch::after {
+  background: #fff;
+  transform: translateX(11px);
+}
+
+.voice-on [data-action="character"] .controls-value {
+  color: hsl(var(--primary));
+}

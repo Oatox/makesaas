@@ -35,6 +35,7 @@
     loop,
     typewrite,
     sound,
+    say,
     confetti,
     rollingAmount,
     controls,
@@ -125,6 +126,7 @@
       </section>`);
 
     header(step, "Qu'est-ce qui te passionne ?");
+    say("passions");
     const button = step.querySelector(".btn-primary");
 
     step.querySelectorAll(".tile").forEach((tile) => {
@@ -170,6 +172,7 @@
       </section>`);
 
     header(step, "Combien de temps peux-tu y consacrer ?");
+    say("time");
     const button = step.querySelector(".btn-primary");
 
     // A tap picks the row and unfolds the coach's reply under it; another tap changes the pick.
@@ -215,6 +218,7 @@
       </section>`);
 
     header(step, "Où veux-tu recevoir tes paiements ?");
+    say("payment");
     let picked = false;
 
     step.querySelectorAll(".bank").forEach((card) => {
@@ -260,6 +264,7 @@
       </section>`);
 
     header(step, "Combien veux-tu gagner par mois ?");
+    say("goal");
 
     const range = step.querySelector(".range");
     const tierLine = step.querySelector(".tier");
@@ -501,6 +506,7 @@
 
     async function run() {
       typewrite(title, "On crée ton site…");
+      say("build");
       await sleep(350);
 
       await orbit();
@@ -524,6 +530,7 @@
       setProgress(1);
       sound.launch();
       burstOverStage();
+      say("live");
       typewrite(title, "Ton site est en ligne !", { delay: 0 });
     }
 

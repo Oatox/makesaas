@@ -1,7 +1,9 @@
 /*
  * What the fake onboardings (marketing tools to film) share: markup helpers, timers that belong to
- * the step on screen, typing, sounds, confetti, the rolling figure and the tool's controls.
- * Loaded after turn.js, icons.js and spider.js; each tool's app.js reads window.FO_KIT.
+ * the step on screen, typing, sounds, the character's lines (say), confetti, the rolling figure and
+ * the tool's controls.
+ * Loaded after turn.js, icons.js, spider.js and ../voices (cast.js, voice.js); each tool's app.js
+ * reads window.FO_KIT.
  */
 window.FO_KIT = (() => {
   "use strict";
@@ -10,6 +12,8 @@ window.FO_KIT = (() => {
   if (turned.holder) return null; // this page only holds the onboarding, turned (turn.js)
 
   const ICONS = window.FO_ICONS;
+  /** The character who yells what to do (../voices/voice.js), when the page loads him. */
+  const voice = window.FO_VOICE ?? null;
 
   /* ---- Markup and maths ------------------------------------------------------ */
 
@@ -153,7 +157,8 @@ window.FO_KIT = (() => {
     };
     const output = (ctx, level) => {
       const out = ctx.createGain();
-      out.gain.value = level;
+      // Quieter while the character speaks: his words come first.
+      out.gain.value = voice?.talking ? level * 0.55 : level;
       out.connect(ctx.destination);
       return out;
     };
@@ -452,6 +457,8 @@ window.FO_KIT = (() => {
       '<circle cx="12" cy="8.6" r="2.2" /><ellipse cx="12" cy="15" rx="3" ry="3.8" /><path d="M10.3 7.6 7 5 5.6 1.8M13.7 7.6 17 5l1.4-3.2M10 9.4 5.6 8.4 2.6 5.2M14 9.4l4.4-1 3-3.2M10.2 10.6 5.6 12.4 3 16.4M13.8 10.6l4.6 1.8 2.6 4M10.6 12 7.6 16.6l-1 4.8M13.4 12l3 4.6 1 4.8" />',
     turn: '<rect x="8" y="3" width="8" height="14" rx="1.8" /><path d="M11 14.5h2" /><path d="M3.5 13a8.5 8.5 0 0 0 6 7.8" /><path d="m7 22 2.8-1.2L8.6 18" />',
     idea: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" />',
+    voice: '<path d="m3 11 18-5v12L3 14v-3z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />',
+    character: '<circle cx="12" cy="8" r="5" /><path d="M20 21a8 8 0 0 0-16 0" />',
   };
   const controlSvg = (name, cls = "") =>
     `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 24 24" aria-hidden="true">${CONTROL_SVG[name] ?? ""}</svg>`;
@@ -460,10 +467,11 @@ window.FO_KIT = (() => {
   const TURN_LABELS = { 0: "Non", [-90]: "Sens horaire", 90: "Sens inverse" };
 
   /**
-   * In the corner, two buttons: the settings (a menu: restart, the page's own actions, sound, spider,
-   * turned screen) and fullscreen. The keys do the same: R restart, M sound, A spider (spider.js),
-   * T turned screen (turn.js), F fullscreen, Escape closes the menu, then leaves fullscreen or goes
-   * back to the list. `actions` are the page's own items of the menu ({ id, label, key, icon, run },
+   * In the corner, two buttons: the settings (a menu: restart, the page's own actions, sound, the
+   * character's voice and who he is, spider, turned screen) and fullscreen. The keys do the same:
+   * R restart, M sound, G voice and P character (../voices/voice.js), A spider (spider.js), T turned
+   * screen (turn.js), F fullscreen, Escape closes the menu, then leaves fullscreen or goes back to the
+   * list. `actions` are the page's own items of the menu ({ id, label, key, icon, run },
    * `icon` from CONTROL_SVG), under "Recommencer", their key included; `onKey` gets the other keys
    * pressed without a modifier.
    *
@@ -488,6 +496,12 @@ window.FO_KIT = (() => {
         ${actions.map((a) => item({ id: a.id, label: a.label, key: a.key, svg: controlSvg(a.icon) })).join("")}
         <div class="controls-sep" role="separator"></div>
         ${item({ id: "sound", label: "Son", key: "M", svg: controlSvg("soundOn", "ico-on") + controlSvg("soundOff", "ico-off"), role: "menuitemcheckbox", end: sw })}
+        ${
+          voice
+            ? item({ id: "voice", label: "Voix", key: "G", svg: controlSvg("voice"), role: "menuitemcheckbox", end: sw }) +
+              item({ id: "character", label: "Personnage", key: "P", svg: controlSvg("character"), end: '<span class="controls-value"></span>' })
+            : ""
+        }
         ${item({ id: "spider", label: "Araignée", key: "A", svg: controlSvg("spider"), role: "menuitemcheckbox", end: sw })}
         ${item({ id: "turn", label: "Écran tourné", key: "T", svg: controlSvg("turn"), end: '<span class="controls-value"></span>' })}
       </div>`;
@@ -495,9 +509,13 @@ window.FO_KIT = (() => {
     const menu = bar.querySelector("#controlsMenu");
     const entry = (id) => menu.querySelector(`[data-action="${id}"]`);
 
-    /** The menu says the state of the sound, the spider and the turned screen (keys change them too). */
+    /** The menu says the state of the sound, the voice, the spider and the turned screen (keys change them too). */
     const refresh = () => {
       entry("sound").setAttribute("aria-checked", String(!document.body.classList.contains("muted")));
+      if (voice) {
+        entry("voice").setAttribute("aria-checked", String(voice.enabled));
+        entry("character").querySelector(".controls-value").textContent = voice.character.short;
+      }
       entry("spider").setAttribute("aria-checked", String(document.body.classList.contains("spider-on")));
       entry("turn").querySelector(".controls-value").textContent = TURN_LABELS[turned.turn] ?? TURN_LABELS[0];
     };
@@ -564,6 +582,8 @@ window.FO_KIT = (() => {
         restart();
       },
       sound: () => sound.toggle(),
+      voice: () => voice?.toggle(),
+      character: () => voice?.next(),
       spider: () => spider.toggle(),
       turn: () => turned.next(),
       ...Object.fromEntries(actions.map((a) => [a.id, a.run])),
@@ -580,7 +600,7 @@ window.FO_KIT = (() => {
       turned.fullscreen();
     });
 
-    const keys = { r: "restart", m: "sound", a: "spider", t: "turn" };
+    const keys = { r: "restart", m: "sound", a: "spider", t: "turn", ...(voice ? { g: "voice", p: "character" } : {}) };
     for (const a of actions) keys[a.key.toLowerCase()] = a.id;
     window.addEventListener("keydown", (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -595,6 +615,9 @@ window.FO_KIT = (() => {
       } else onKey(event);
     });
   }
+
+  /** A screen or a moment came: the character's line for it (voice.js), when he has one. */
+  const say = (moment) => voice?.say(moment);
 
   return {
     ARROW,
@@ -618,6 +641,7 @@ window.FO_KIT = (() => {
     loop,
     typewrite,
     sound,
+    say,
     confetti,
     rollingAmount,
     controls,

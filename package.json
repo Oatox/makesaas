@@ -11,7 +11,8 @@
     "start:bun": "cross-env NODE_ENV=production bun dist/index.cjs",
     "check": "tsc",
     "test": "bun test server",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "voices": "bun script/marketing-voices.ts"
   },
   "dependencies": {
     "@amplitude/unified": "^1.2.6",

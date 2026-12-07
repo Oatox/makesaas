@@ -31,6 +31,7 @@
     loop,
     typewrite,
     sound,
+    say,
     confetti,
     rollingAmount,
     controls,
@@ -146,8 +147,11 @@
       <kbd class="key" aria-hidden="true">${i + 1}</kbd>
     </button>`;
 
-  /** A question with one answer: a tap (or its key) picks it, and the next screen comes by itself. */
-  function pickStep({ key, options, iconName, kicker, title, layout = "list", logos = false }) {
+  /**
+   * A question with one answer: a tap (or its key) picks it, and the next screen comes by itself.
+   * `line`: the character's line for it (voice.js).
+   */
+  function pickStep({ key, line, options, iconName, kicker, title, layout = "list", logos = false }) {
     const step = html(`
       <section class="step">
         ${questionHeader(iconName, kicker)}
@@ -157,6 +161,7 @@
       </section>`);
 
     typeTitle(step, title);
+    say(line);
     let picked = false;
     step.querySelectorAll(".choice").forEach((card) => {
       card.addEventListener("click", () => {
@@ -196,6 +201,7 @@
       </section>`);
 
     typeTitle(step, "Quel revenu veux-\u2060tu atteindre ?");
+    say("goal");
 
     const range = step.querySelector(".range");
     const day = step.querySelector(".day");
@@ -246,6 +252,7 @@
   function stepPayment() {
     return pickStep({
       key: "payment",
+      line: "payment",
       options: PAYMENTS,
       iconName: "credit-card",
       kicker: "Tes paiements",
@@ -258,6 +265,7 @@
   function stepDeadline() {
     return pickStep({
       key: "deadline",
+      line: "deadline",
       options: DEADLINES,
       iconName: "clock",
       kicker: "Ton échéance",
@@ -268,6 +276,7 @@
   function stepFace() {
     return pickStep({
       key: "face",
+      line: "face",
       options: FACE,
       iconName: "eye-off",
       kicker: "Ta façon de faire",
@@ -279,6 +288,7 @@
   function stepMarketing() {
     return pickStep({
       key: "marketing",
+      line: "ai",
       options: MARKETING,
       iconName: "video",
       kicker: "Ton marketing",
@@ -334,6 +344,7 @@
       $(".result").classList.add("in");
       setAmount(value, { opening: true });
       sound.pop();
+      say("potential");
       await sleep(1500);
 
       $(".when").classList.add("in");
@@ -466,6 +477,7 @@
 
       mock.classList.add("live");
       sound.launch();
+      say("live");
       const rect = stage.getBoundingClientRect();
       confetti.burst(rect.left + rect.width / 2, rect.top + rect.height * 0.45, { colors: [idea.accent] });
       typewrite(title, "Ton site est en ligne !", { delay: 0 });

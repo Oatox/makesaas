@@ -4,7 +4,8 @@ import { Clapperboard, Disc3, Lightbulb, Rocket, TrendingUp, type LucideIcon } f
  * Marketing tools, in the admin (/admin/marketing) and public (/marketing, no account needed): each
  * one opens at <that page>/<id>.
  * A tool is a standalone page under client/public/tools, embedded in an iframe. To add one, drop its
- * files there and add an entry here. Inside the tool, posting { type: "marketing-tool:home" } to the
+ * files there and add an entry here. The fake onboardings share a character who yells what to do on
+ * each screen (client/public/tools/voices: his lines in cast.js, their audio made by `bun run voices`). Inside the tool, posting { type: "marketing-tool:home" } to the
  * parent window (e.g. on Escape) brings the visitor back to the list.
  */
 export type MarketingTool = {
@@ -28,33 +29,33 @@ export const MARKETING_TOOLS: MarketingTool[] = [
     id: "onboarding",
     title: "Le faux onboarding",
     description:
-      "Passions, temps, banque et objectif, puis le site qui se crée sous tes yeux et les paiements qui tombent. À filmer : araignée sur l'écran (A), écran tourné comme un téléphone (T).",
+      "Passions, temps, banque et objectif, puis le site qui se crée sous tes yeux et les paiements qui tombent. À filmer : Mbappé ou Macron qui t'engueule (G, P pour changer), araignée sur l'écran (A), écran tourné comme un téléphone (T).",
     icon: Rocket,
-    src: "/tools/onboarding/index.html?v=18",
+    src: "/tools/onboarding/index.html?v=20",
   },
   {
     id: "onboarding-potentiel",
     title: "Le faux onboarding 2 : ton potentiel",
     description:
-      "Objectif, paiements, échéance, sans te montrer, marketing, puis le potentiel chiffré et le site qui se crée sous tes yeux. Touches 1 à 4 pour répondre, idée suivante (I), araignée (A), écran tourné (T).",
+      "Objectif, paiements, échéance, sans te montrer, marketing, puis le potentiel chiffré et le site qui se crée sous tes yeux. Touches 1 à 4 pour répondre, idée suivante (I), Mbappé ou Macron (G, P), araignée (A), écran tourné (T).",
     icon: TrendingUp,
-    src: "/tools/onboarding-potentiel/index.html?v=8",
+    src: "/tools/onboarding-potentiel/index.html?v=10",
   },
   {
     id: "onboarding-idee",
     title: "Le faux onboarding 3 : ton idée",
     description:
-      "Ce que tu aimes, ton objectif, l'idée trouvée (les noms qui défilent, puis sa carte), son prompt, Claude qui construit le site dans son chat, puis le site qui défile pendant que les paiements tombent. Entrée pour avancer, araignée (A), écran tourné (T).",
+      "Ce que tu aimes, ton objectif, l'idée trouvée (les noms qui défilent, puis sa carte), son prompt, Claude qui construit le site dans son chat, puis le site qui défile pendant que les paiements tombent. Entrée pour avancer, Mbappé ou Macron (G, P), araignée (A), écran tourné (T).",
     icon: Lightbulb,
-    src: "/tools/onboarding-idee/index.html?v=10",
+    src: "/tools/onboarding-idee/index.html?v=12",
   },
   {
     id: "onboarding-marketing",
     title: "Le faux onboarding 3 bis : ton marketing",
     description:
-      "Le 3, puis ton marketing qui se génère : les vidéos TikTok de ton idée qui se créent sur son compte, puis, publiées, leurs vues qui s'envolent. Entrée pour avancer, araignée (A), écran tourné (T).",
+      "Le 3, puis ton marketing qui se génère : les vidéos TikTok de ton idée qui se créent sur son compte, puis, publiées, leurs vues qui s'envolent. Entrée pour avancer, Mbappé ou Macron (G, P), araignée (A), écran tourné (T).",
     icon: Clapperboard,
-    src: "/tools/onboarding-idee/index.html?marketing&v=10",
+    src: "/tools/onboarding-idee/index.html?marketing&v=12",
   },
 ];
 

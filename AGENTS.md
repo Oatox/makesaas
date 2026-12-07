@@ -54,6 +54,7 @@ Set them in `.env` (development) or in the host platform (production):
 - `R2_BUCKET` — name of the R2 bucket of uploaded files
 - `AMPLITUDE_SECRET_KEY` — secret key of the same Amplitude project (server-only, optional: without it the admin's Onboarding page says it is not connected), for the figures read back from Amplitude
 - `VITE_AMPLITUDE_API_KEY` — Amplitude project API key (public: ingestion only, it ships in the bundle; optional: without it no event is sent). Read by the browser and by the server (the payment event); inlined at build time, so a change needs a restart or a rebuild
+- `FISH_AUDIO_API_KEY` — Fish Audio key, only for `bun run voices` (`script/marketing-voices.ts`), which makes the audio of the character yelling what to do in the fake onboardings (marketing tools, `client/public/tools/voices`: the characters and their lines in `cast.js`, the face and captions in `voice.js`; the tools call `say(<moment>)` from `kit.js`) into static mp3 files; the browser never calls Fish Audio. `FISH_AUDIO_MODEL` picks the model (`s3-pro-free` by default)
 - `R2_PUBLIC_URL` — public base URL of that bucket (its `r2.dev` URL, or a custom domain in production); without the five R2 variables, uploads answer 503 and generated carousels get no images
 
 ## User journey
