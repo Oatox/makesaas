@@ -5,7 +5,8 @@
  * under it as he says them (one sentence at a time, like captions).
  *
  * Each tool's app.js calls FO_KIT.say(<moment>) when a screen or a moment comes (kit.js). The tool's
- * menu turns the voice on or off (G) and changes the character (P), remembered on this device.
+ * menu turns the voice on or off (G) and changes the character (its faces, or P and Shift+P),
+ * remembered on this device.
  * The audio is static, made by `bun run voices` (script/marketing-voices.ts) and listed with its
  * hash in manifest.json. It is fetched once the page gets a mouse or a tap: the previews of the
  * tools' list load none. Browsers only play sound after a tap or a key: a line asked before that
@@ -150,14 +151,15 @@ window.FO_VOICE = (() => {
 
   /* ---- Captions: the sentence being said, its words written as they come ---------- */
 
-  /** What is said: no [direction] nor <tag>, and no line break before French punctuation. */
+  /** What is said: no [direction] nor <tag>, and no line break before French punctuation nor after «. */
   const spoken = (text) =>
     text
       .replace(/\[[^\]]*\]/g, "")
       .replace(/<\/?[a-z]+>/gi, "")
       .replace(/\s+/g, " ")
       .trim()
-      .replace(/ ([?!:;»])/g, " $1");
+      .replace(/ ([?!:;»])/g, " $1")
+      .replace(/« /g, "« ");
 
   /** The line cut in sentences, each with the share of the line (by its letters) where it starts and ends. */
   function captionOf(text) {
@@ -389,6 +391,22 @@ window.FO_VOICE = (() => {
     again();
   }
 
+  /** Another character, who says at once his line for the screen on view. */
+  function pick(next) {
+    if (!next || next === character) return;
+    character = next;
+    write("fo-character", character.id);
+    token++;
+    stop();
+    draw();
+    lineEl.textContent = "";
+    shownSentence = null;
+    if (enabled) {
+      preload();
+      again();
+    }
+  }
+
   draw();
   place();
   document.body.classList.toggle("voice-on", enabled);
@@ -397,20 +415,17 @@ window.FO_VOICE = (() => {
     say,
     /** G: the voice and the face, on or off. */
     toggle: () => setEnabled(!enabled),
-    /** P: the next character (and his line for the screen on view). */
-    next() {
-      character = CAST[(CAST.indexOf(character) + 1) % CAST.length];
-      write("fo-character", character.id);
-      token++;
-      stop();
-      draw();
-      lineEl.textContent = "";
-      shownSentence = null;
-      if (enabled) {
-        preload();
-        again();
-      }
-    },
+    /** P: the next character (Shift+P the one before). */
+    next: (step = 1) => pick(CAST[(CAST.indexOf(character) + step + CAST.length) % CAST.length]),
+    /** The menu's faces: that character. */
+    pick: (id) => pick(CAST.find((c) => c.id === id)),
+    /** Every character, with his photo's address (the menu's faces). */
+    cast: CAST.map(({ id, name, short, photo }) => ({
+      id,
+      name,
+      short,
+      photo: photo ? new URL(photo, BASE).href : null,
+    })),
     get enabled() {
       return enabled;
     },

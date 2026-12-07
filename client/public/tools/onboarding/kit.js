@@ -468,10 +468,10 @@ window.FO_KIT = (() => {
 
   /**
    * In the corner, two buttons: the settings (a menu: restart, the page's own actions, sound, the
-   * character's voice and who he is, spider, turned screen) and fullscreen. The keys do the same:
-   * R restart, M sound, G voice and P character (../voices/voice.js), A spider (spider.js), T turned
-   * screen (turn.js), F fullscreen, Escape closes the menu, then leaves fullscreen or goes back to the
-   * list. `actions` are the page's own items of the menu ({ id, label, key, icon, run },
+   * character's voice and who he is, his face among the others to pick one, spider, turned screen)
+   * and fullscreen. The keys do the same: R restart, M sound, G voice and P the next character
+   * (Shift+P the one before, ../voices/voice.js), A spider (spider.js), T turned screen (turn.js),
+   * F fullscreen, Escape closes the menu, then leaves fullscreen or goes back to the list. `actions` are the page's own items of the menu ({ id, label, key, icon, run },
    * `icon` from CONTROL_SVG), under "Recommencer", their key included; `onKey` gets the other keys
    * pressed without a modifier.
    *
@@ -488,6 +488,17 @@ window.FO_KIT = (() => {
         ${svg}<span class="controls-label">${esc(label)}</span>${end}<kbd>${esc(key)}</kbd>
       </button>`;
     const sw = '<span class="controls-switch" aria-hidden="true"></span>';
+    // The characters' faces (their photos load when the menu first opens: the tools' previews load none).
+    const cast = voice
+      ? `<div class="controls-cast" role="group" aria-label="Personnage">${voice.cast
+          .map(
+            (c) =>
+              `<button type="button" data-character="${esc(c.id)}" title="${esc(c.name)}" aria-label="${esc(c.name)}">${
+                c.photo ? `<img data-src="${esc(c.photo)}" alt="" />` : `<span>${esc(c.short.slice(0, 2))}</span>`
+              }</button>`,
+          )
+          .join("")}</div>`
+      : "";
     bar.innerHTML = `
       <button type="button" class="controls-btn" id="btnSettings" title="Réglages" aria-label="Réglages" aria-haspopup="menu" aria-expanded="false" aria-controls="controlsMenu">${controlSvg("settings")}</button>
       <button type="button" class="controls-btn" id="btnFull" title="Plein écran (F)" aria-label="Plein écran">${controlSvg("full")}</button>
@@ -499,7 +510,8 @@ window.FO_KIT = (() => {
         ${
           voice
             ? item({ id: "voice", label: "Voix", key: "G", svg: controlSvg("voice"), role: "menuitemcheckbox", end: sw }) +
-              item({ id: "character", label: "Personnage", key: "P", svg: controlSvg("character"), end: '<span class="controls-value"></span>' })
+              item({ id: "character", label: "Personnage", key: "P", svg: controlSvg("character"), end: '<span class="controls-value"></span>' }) +
+              cast
             : ""
         }
         ${item({ id: "spider", label: "Araignée", key: "A", svg: controlSvg("spider"), role: "menuitemcheckbox", end: sw })}
@@ -515,6 +527,9 @@ window.FO_KIT = (() => {
       if (voice) {
         entry("voice").setAttribute("aria-checked", String(voice.enabled));
         entry("character").querySelector(".controls-value").textContent = voice.character.short;
+        for (const face of menu.querySelectorAll("[data-character]")) {
+          face.setAttribute("aria-pressed", String(face.dataset.character === voice.character.id));
+        }
       }
       entry("spider").setAttribute("aria-checked", String(document.body.classList.contains("spider-on")));
       entry("turn").querySelector(".controls-value").textContent = TURN_LABELS[turned.turn] ?? TURN_LABELS[0];
@@ -563,6 +578,10 @@ window.FO_KIT = (() => {
       bar.classList.toggle("open", open);
       settingsButton.setAttribute("aria-expanded", String(open));
       if (open) {
+        for (const img of menu.querySelectorAll("img[data-src]")) {
+          img.src = img.dataset.src;
+          img.removeAttribute("data-src");
+        }
         refresh();
         show(true);
       } else {
@@ -583,15 +602,19 @@ window.FO_KIT = (() => {
       },
       sound: () => sound.toggle(),
       voice: () => voice?.toggle(),
-      character: () => voice?.next(),
+      character: (event) => voice?.next(event?.shiftKey ? -1 : 1),
       spider: () => spider.toggle(),
       turn: () => turned.next(),
       ...Object.fromEntries(actions.map((a) => [a.id, a.run])),
     };
     menu.addEventListener("click", (event) => {
-      const action = event.target.closest("[data-action]")?.dataset.action;
-      if (!action) return;
-      run[action]();
+      const face = event.target.closest("[data-character]");
+      if (face) voice?.pick(face.dataset.character);
+      else {
+        const action = event.target.closest("[data-action]")?.dataset.action;
+        if (!action) return;
+        run[action]();
+      }
       refresh();
     });
     bar.querySelector("#btnFull").addEventListener("click", (event) => {
@@ -606,7 +629,7 @@ window.FO_KIT = (() => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
       if (keys[key]) {
-        run[keys[key]]();
+        run[keys[key]](event);
         refresh();
       } else if (key === "f") turned.fullscreen();
       else if (event.key === "Escape") {

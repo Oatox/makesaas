@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <!-- An angry llama (drawn for the fake onboardings, cast.js): his mouth line is at y 305. -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0" stop-color="#ea580c" />
+      <stop offset="1" stop-color="#7c2d12" />
+    </radialGradient>
+    <radialGradient id="wool" cx="45%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#fbf3e4" />
+      <stop offset="1" stop-color="#e6d2b0" />
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)" />
+
+  <!-- Neck -->
+  <path d="M128 300 C126 350 118 380 110 400 H290 C282 380 274 350 272 300 Z" fill="#e2cca6" />
+
+  <!-- Ears, laid back in anger -->
+  <g fill="#ecdcc0" stroke="#b89a6c" stroke-width="4">
+    <ellipse cx="118" cy="92" rx="22" ry="58" transform="rotate(-38 118 92)" />
+    <ellipse cx="282" cy="92" rx="22" ry="58" transform="rotate(38 282 92)" />
+  </g>
+  <g fill="#d99a8f">
+    <ellipse cx="121" cy="96" rx="10" ry="40" transform="rotate(-38 121 96)" />
+    <ellipse cx="279" cy="96" rx="10" ry="40" transform="rotate(38 279 96)" />
+  </g>
+
+  <!-- Head -->
+  <ellipse cx="200" cy="200" rx="98" ry="112" fill="url(#wool)" stroke="#b89a6c" stroke-width="4" />
+
+  <!-- Tuft of wool -->
+  <g fill="#fffaf0" stroke="#d8c39c" stroke-width="3">
+    <circle cx="160" cy="102" r="24" />
+    <circle cx="240" cy="102" r="24" />
+    <circle cx="186" cy="88" r="27" />
+    <circle cx="216" cy="86" r="27" />
+    <circle cx="200" cy="112" r="26" />
+  </g>
+
+  <!-- Eyes, half shut by anger -->
+  <g>
+    <ellipse cx="158" cy="190" rx="22" ry="17" fill="#fff" stroke="#4a2c17" stroke-width="3" />
+    <ellipse cx="242" cy="190" rx="22" ry="17" fill="#fff" stroke="#4a2c17" stroke-width="3" />
+    <circle cx="164" cy="195" r="9" fill="#2a1a0e" />
+    <circle cx="236" cy="195" r="9" fill="#2a1a0e" />
+    <circle cx="167" cy="192" r="2.6" fill="#fff" />
+    <circle cx="239" cy="192" r="2.6" fill="#fff" />
+    <path d="M132 168 L186 190 L186 168 Z" fill="#ecdcc0" />
+    <path d="M268 168 L214 190 L214 168 Z" fill="#ecdcc0" />
+  </g>
+  <!-- Brows -->
+  <g stroke="#4a2c17" stroke-width="10" stroke-linecap="round">
+    <path d="M130 162 L186 184" />
+    <path d="M270 162 L214 184" />
+  </g>
+
+  <!-- Snout -->
+  <ellipse cx="200" cy="278" rx="72" ry="58" fill="#dcc29a" stroke="#b89a6c" stroke-width="4" />
+  <g fill="#3b2414">
+    <path d="M168 250 q10 -12 22 2 q-12 4 -22 -2 z" />
+    <path d="M232 250 q-10 -12 -22 2 q12 4 22 -2 z" />
+  </g>
+  <!-- Mouth: split lip and a frown -->
+  <g fill="none" stroke="#3b2414" stroke-width="5" stroke-linecap="round">
+    <path d="M200 266 V292" />
+    <path d="M160 312 Q200 290 240 312" />
+  </g>
+
+  <!-- Anger mark -->
+  <g fill="none" stroke="#fde047" stroke-width="7" stroke-linecap="round">
+    <path d="M300 126 q8 8 16 0" />
+    <path d="M300 152 q8 -8 16 0" />
+    <path d="M292 134 q-8 8 0 16" />
+    <path d="M324 134 q8 8 0 16" />
+  </g>
+</svg>
