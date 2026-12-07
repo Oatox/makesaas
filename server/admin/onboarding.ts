@@ -111,30 +111,90 @@ function authorization(): string | null {
   return apiKey && secretKey ? `Basic ${Buffer.from(`${apiKey}:${secretKey}`).toString("base64")}` : null;
 }
 
-/** Amplitude refuses more than a few queries at once from a project (429 "Exceeded concurrent limit"). */
-const CONCURRENT_QUERIES = 2;
-let running = 0;
-const waiting: (() => void)[] = [];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Runs a query when its turn comes: at most CONCURRENT_QUERIES at once, whichever request asked (the
- * page's figures and the answers of a screen can be computed at the same time), the others in order.
+ * What a query costs against Amplitude's limits, by its formula: its days (from start to end, at least
+ * 7) × its conditions (the segment, plus each of its conditions) × its type (a segmentation: one per
+ * event; a funnel: two per step; plus 4 per group-by of each event), at least 10. Measured: the funnel
+ * over 90 days costs 2492 (89 days × 2 conditions × 7 steps × 2).
  */
-async function inTurn<T>(query: () => Promise<T>): Promise<T> {
-  if (running < CONCURRENT_QUERIES) running++;
-  // A query ending hands its place over: `running` stays the same.
-  else await new Promise<void>((resolve) => waiting.push(resolve));
-  try {
-    return await query();
-  } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else running--;
-  }
+export function queryCost(path: string, params: [string, string][]): number {
+  const param = (name: string) => params.find(([key]) => key === name)?.[1] ?? "";
+  const day = (ymd: string) => Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(4, 6)) - 1, Number(ymd.slice(6, 8)));
+  const days = Math.max(7, Math.round((day(param("end")) - day(param("start"))) / DAY_MS));
+  const segment: unknown[] = JSON.parse(param("s") || "[]");
+  const events = params.filter(([key]) => /^e\d*$/.test(key)).map(([, json]): QueryEvent => JSON.parse(json));
+  const groupBys = events.reduce((sum, event) => sum + (event.group_by?.length ?? 0), 0);
+  const type = events.length * (path === "/funnels" ? 2 : 1) + 4 * groupBys;
+  return Math.max(10, days * (1 + segment.length) * type);
 }
+
+/**
+ * Amplitude refuses a query while those running on the project would together cost more than this
+ * (429 "Exceeded concurrent limit with query of cost …"); a query costing more alone runs by itself.
+ */
+const CONCURRENT_COST = 1000;
+
+/**
+ * Runs queries as Amplitude takes them, whichever request asked (the page's figures and a screen's can
+ * be computed at the same time): together while their costs add up to `budget` at most, one costing
+ * more alone, in the order asked (a costly query is never passed by cheaper ones).
+ */
+export function costQueue(budget: number) {
+  let running = 0;
+  let runningCost = 0;
+  const waiting: { cost: number; start: () => void }[] = [];
+
+  const startWhatFits = () => {
+    while (waiting.length > 0 && (running === 0 || runningCost + waiting[0].cost <= budget)) {
+      const next = waiting.shift()!;
+      running++;
+      runningCost += next.cost;
+      next.start();
+    }
+  };
+
+  return async function inTurn<T>(cost: number, query: () => Promise<T>): Promise<T> {
+    await new Promise<void>((start) => {
+      waiting.push({ cost, start });
+      startWhatFits();
+    });
+    try {
+      return await query();
+    } finally {
+      running--;
+      runningCost -= cost;
+      startWhatFits();
+    }
+  };
+}
+
+const inTurn = costQueue(CONCURRENT_COST);
+
+/**
+ * The waits before asking again a query refused because others of the project were running: the limit
+ * is the project's, shared with the other server (development and production) and Amplitude's own
+ * charts, and a query just ended may still count for a moment.
+ */
+const CONCURRENT_RETRY_MS = [1_000, 3_000];
 
 /** A user property nobody has yet (a question nobody answered so far): Amplitude refuses a query on it. */
 class UnknownPropertyError extends Error {}
+
+/** The error for a query Amplitude refused, said to the admin. */
+function refusal(status: number, body: string): Error {
+  if (status === 400 && body.includes("user_property_not_found")) return new UnknownPropertyError();
+  if (status === 401 || status === 403) {
+    return new HttpError(502, "Amplitude refuse l'accès : vérifie AMPLITUDE_SECRET_KEY, la Secret Key du même projet que VITE_AMPLITUDE_API_KEY.");
+  }
+  if (status === 429 && body.includes("concurrent limit")) {
+    return new HttpError(503, "Amplitude calcule déjà d'autres requêtes de ce projet. Réessaie dans un instant.");
+  }
+  // The other limit: 108 000 of cost per hour.
+  if (status === 429) return new HttpError(503, "Trop de calculs demandés à Amplitude cette heure-ci. Réessaie dans quelques minutes.");
+  return new HttpError(502, "Amplitude n'a pas pu calculer les chiffres.");
+}
 
 async function queryAmplitude(path: string, params: [string, string][]): Promise<unknown> {
   const auth = authorization();
@@ -143,26 +203,27 @@ async function queryAmplitude(path: string, params: [string, string][]): Promise
   const url = new URL(`${AMPLITUDE_QUERY_URL}${path}`);
   for (const [name, value] of params) url.searchParams.append(name, value);
 
-  return inTurn(async () => {
-    let res: Response;
-    try {
-      res = await fetch(url, { headers: { Authorization: auth }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    } catch (err) {
-      logger.warn({ err, path }, "Amplitude query failed");
-      throw new HttpError(502, "Amplitude ne répond pas. Réessaie dans un instant.");
-    }
-
-    if (!res.ok) {
-      const body = (await res.text()).slice(0, 300);
-      if (res.status === 400 && body.includes("user_property_not_found")) throw new UnknownPropertyError();
-      logger.warn({ status: res.status, path, body }, "Amplitude rejected a query");
-      if (res.status === 401 || res.status === 403) {
-        throw new HttpError(502, "Amplitude refuse l'accès : vérifie AMPLITUDE_SECRET_KEY, la Secret Key du même projet que VITE_AMPLITUDE_API_KEY.");
+  return inTurn(queryCost(path, params), async () => {
+    for (let attempt = 0; ; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(url, { headers: { Authorization: auth }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      } catch (err) {
+        logger.warn({ err, path }, "Amplitude query failed");
+        throw new HttpError(502, "Amplitude ne répond pas. Réessaie dans un instant.");
       }
-      if (res.status === 429) throw new HttpError(503, "Trop de requêtes vers Amplitude. Réessaie dans une minute.");
-      throw new HttpError(502, "Amplitude n'a pas pu calculer les chiffres.");
+      if (res.ok) return res.json();
+
+      const body = (await res.text()).slice(0, 300);
+      const wait = CONCURRENT_RETRY_MS[attempt];
+      if (res.status === 429 && body.includes("concurrent limit") && wait !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
+      const error = refusal(res.status, body);
+      if (!(error instanceof UnknownPropertyError)) logger.warn({ status: res.status, path, body }, "Amplitude rejected a query");
+      throw error;
     }
-    return res.json();
   });
 }
 

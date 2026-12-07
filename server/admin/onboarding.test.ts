@@ -13,11 +13,13 @@ import {
 import type { DeviceCounts } from "@shared/admin";
 import {
   answersQuery,
+  costQueue,
   deviceKind,
   globsBelow,
   humanVisitors,
   IN_APP_BROWSERS,
   periodRange,
+  queryCost,
   readAnswers,
   readFunnel,
   readLandingDevices,
@@ -307,6 +309,102 @@ describe("statsQueries", () => {
     expect(first.filters[1]).toMatchObject({ subprop_key: "step", subprop_op: "is not" });
     expect(first.filters[1].subprop_value[0]).not.toMatch(/^\d+ \S+$/);
     expect(JSON.parse(screens[0][1]).filters.every((f: { subprop_op: string }) => f.subprop_op === "is not")).toBe(true);
+  });
+});
+
+describe("queryCost", () => {
+  const now = new Date("2026-12-07T17:00:00Z");
+
+  // Amplitude answered "Exceeded concurrent limit with query of cost 2492" for this one.
+  test("costs the 90-day funnel as Amplitude counted it", () => {
+    expect(queryCost("/funnels", statsQueries(90, now).funnel)).toBe(2492);
+  });
+
+  test("counts each condition of the segment, each event and 4 per group-by", () => {
+    const queries = statsQueries(30, now);
+    // 29 days × (segment + robots + in-app browsers) × (1 event + 2 group-bys × 4).
+    expect(queryCost("/events/segmentation", queries.screensOutsideApps)).toBe(29 * 3 * 9);
+    expect(queryCost("/events/segmentation", queries.landingTotal)).toBe(29 * 2 * 1);
+    // Two events, the first grouped by the answer.
+    expect(queryCost("/events/segmentation", answersQuery(90, "profil", now))).toBe(89 * 2 * 6);
+  });
+
+  test("counts a shorter period as 7 days, and a query at least 10", () => {
+    expect(queryCost("/events/segmentation", statsQueries(7, now).landingTotal)).toBe(7 * 2 * 1);
+    const bare: [string, string][] = [["e", JSON.stringify({ event_type: "x" })], ["start", "20261207"], ["end", "20261207"]];
+    expect(queryCost("/events/segmentation", bare)).toBe(10);
+  });
+
+  test("keeps the default 30-day page within Amplitude's limit, query by query, as the queue runs them", () => {
+    const costs = Object.entries(statsQueries(30, now)).map(([name, params]) => queryCost(name === "funnel" ? "/funnels" : "/events/segmentation", params));
+    // The first two together went over it: the page failed on opening.
+    expect(costs[0] + costs[1]).toBeGreaterThan(1000);
+    expect(Math.max(...costs)).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("costQueue", () => {
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    return { opened, open };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  test("runs queries together while their costs fit, then in the order asked", async () => {
+    const inTurn = costQueue(1000);
+    const started: string[] = [];
+    const gates = { a: gate(), b: gate(), c: gate(), d: gate() };
+    const run = (name: keyof typeof gates, cost: number) =>
+      inTurn(cost, async () => {
+        started.push(name);
+        await gates[name].opened;
+        return name;
+      });
+
+    const all = Promise.all([run("a", 300), run("b", 600), run("c", 600), run("d", 100)]);
+    await settle();
+    // c would go over the budget, and d waits behind it.
+    expect(started).toEqual(["a", "b"]);
+
+    gates.a.open();
+    await settle();
+    expect(started).toEqual(["a", "b"]);
+
+    gates.b.open();
+    await settle();
+    expect(started).toEqual(["a", "b", "c", "d"]);
+
+    gates.c.open();
+    gates.d.open();
+    expect(await all).toEqual(["a", "b", "c", "d"]);
+  });
+
+  test("runs a query costing more than the budget alone", async () => {
+    const inTurn = costQueue(1000);
+    const started: string[] = [];
+    const gates = { big: gate(), small: gate() };
+    const run = (name: keyof typeof gates, cost: number) =>
+      inTurn(cost, async () => {
+        started.push(name);
+        await gates[name].opened;
+      });
+
+    const all = Promise.all([run("big", 2492), run("small", 14)]);
+    await settle();
+    expect(started).toEqual(["big"]);
+
+    gates.big.open();
+    await settle();
+    expect(started).toEqual(["big", "small"]);
+    gates.small.open();
+    await all;
+  });
+
+  test("frees the query's cost when it fails", async () => {
+    const inTurn = costQueue(1000);
+    await expect(inTurn(900, async () => Promise.reject(new Error("refused")))).rejects.toThrow("refused");
+    expect(await inTurn(900, async () => "ran")).toBe("ran");
   });
 });
 
