@@ -29,33 +29,33 @@ export const MARKETING_TOOLS: MarketingTool[] = [
     id: "onboarding",
     title: "Le faux onboarding",
     description:
-      "Passions, temps, banque et objectif, puis le site qui se crée sous tes yeux et les paiements qui tombent. À filmer : une star qui t'engueule, Mbappé, Macron, Tibo InShape, Mickey… (G, P ou le menu pour changer), araignée sur l'écran (A), écran tourné comme un téléphone (T).",
+      "Passions, temps, banque et objectif, puis le site qui se crée sous tes yeux et les paiements qui tombent. À filmer : une star qui te dit quoi faire, Mbappé, Macron, Tibo InShape, Dora, SNCF Simone… (G, P ou le menu pour changer), araignée sur l'écran (A), écran tourné comme un téléphone (T).",
     icon: Rocket,
-    src: "/tools/onboarding/index.html?v=21",
+    src: "/tools/onboarding/index.html?v=22",
   },
   {
     id: "onboarding-potentiel",
     title: "Le faux onboarding 2 : ton potentiel",
     description:
-      "Objectif, paiements, échéance, sans te montrer, marketing, puis le potentiel chiffré et le site qui se crée sous tes yeux. Touches 1 à 4 pour répondre, idée suivante (I), une star qui t'engueule (G, P), araignée (A), écran tourné (T).",
+      "Objectif, paiements, échéance, sans te montrer, marketing, puis le potentiel chiffré et le site qui se crée sous tes yeux. Touches 1 à 4 pour répondre, idée suivante (I), une star qui te dit quoi faire (G, P), araignée (A), écran tourné (T).",
     icon: TrendingUp,
-    src: "/tools/onboarding-potentiel/index.html?v=11",
+    src: "/tools/onboarding-potentiel/index.html?v=12",
   },
   {
     id: "onboarding-idee",
     title: "Le faux onboarding 3 : ton idée",
     description:
-      "Ce que tu aimes, ton objectif, l'idée trouvée (les noms qui défilent, puis sa carte), son prompt, Claude qui construit le site dans son chat, puis le site qui défile pendant que les paiements tombent. Entrée pour avancer, une star qui t'engueule (G, P), araignée (A), écran tourné (T).",
+      "Ce que tu aimes, ton objectif, l'idée trouvée (les noms qui défilent, puis sa carte), son prompt, Claude qui construit le site dans son chat, puis le site qui défile pendant que les paiements tombent. Entrée pour avancer, une star qui te dit quoi faire (G, P), araignée (A), écran tourné (T).",
     icon: Lightbulb,
-    src: "/tools/onboarding-idee/index.html?v=13",
+    src: "/tools/onboarding-idee/index.html?v=14",
   },
   {
     id: "onboarding-marketing",
     title: "Le faux onboarding 3 bis : ton marketing",
     description:
-      "Le 3, puis ton marketing qui se génère : les vidéos TikTok de ton idée qui se créent sur son compte, puis, publiées, leurs vues qui s'envolent. Entrée pour avancer, une star qui t'engueule (G, P), araignée (A), écran tourné (T).",
+      "Le 3, puis ton marketing qui se génère : les vidéos TikTok de ton idée qui se créent sur son compte, puis, publiées, leurs vues qui s'envolent. Entrée pour avancer, une star qui te dit quoi faire (G, P), araignée (A), écran tourné (T).",
     icon: Clapperboard,
-    src: "/tools/onboarding-idee/index.html?marketing&v=13",
+    src: "/tools/onboarding-idee/index.html?marketing&v=14",
   },
 ];
 

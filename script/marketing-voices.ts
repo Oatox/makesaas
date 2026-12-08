@@ -24,8 +24,8 @@ type Manifest = Record<string, string>;
 const DIR = fileURLToPath(new URL("../client/public/tools/voices/", import.meta.url));
 const MANIFEST = `${DIR}manifest.json`;
 const API = "https://api.fish.audio/v1/tts";
-/** Bump to make every line again (a change of the request below). */
-const FORMAT = "mp3-128-v1";
+/** Bump to make every line again (a change of the request below, or of `said`). */
+const FORMAT = "mp3-128-v2";
 const CONCURRENCY = 3;
 
 // Bun reads .env by itself (and has no loadEnvFile); Node (tsx) needs it read.
@@ -41,6 +41,12 @@ async function readCast(): Promise<Character[]> {
   return sandbox.window.FO_CAST;
 }
 
+/**
+ * What the voice is given: the line with its exclamation marks said as full stops. A "!" makes Fish
+ * shout, and a shouted voice is no longer recognizable; the captions keep them.
+ */
+const said = (text: string) => text.replace(/\s*!/g, ".");
+
 const hashOf = (voice: string, text: string) =>
   createHash("sha1").update(JSON.stringify([FORMAT, voice, text])).digest("hex").slice(0, 10);
 
@@ -50,7 +56,7 @@ async function speak(voice: string, text: string): Promise<Buffer> {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", model },
       body: JSON.stringify({
-        text,
+        text: said(text),
         reference_id: voice,
         format: "mp3",
         mp3_bitrate: 128,
