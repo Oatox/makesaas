@@ -108,6 +108,14 @@ export type OnboardingScreenVariant = { stepId: string; users: number };
  */
 export type OnboardingScreenStat = { number: number; variants: OnboardingScreenVariant[]; users: number; devices: DeviceCounts };
 
+/**
+ * A step after the onboarding (AFTER_ONBOARDING_STEPS in shared/analytics.ts: the paywall, its offers,
+ * the checkout, the subscription): the visitors who reached it over the period, and the median time
+ * from it to the next step, in seconds (null after the last one, or when nobody went on). Its figures
+ * per kind of device are read when its drawer opens (AdminOnboardingStepDevices).
+ */
+export type AfterOnboardingStat = { label: string; users: number; medianSeconds: number | null };
+
 /** GET adminApi.onboarding?days=: the onboarding's funnel and screens over the period, from Amplitude. */
 export type AdminOnboardingStats = {
   days: OnboardingStatsPeriod;
@@ -115,6 +123,8 @@ export type AdminOnboardingStats = {
   /** The landing page's visitors (the funnel's first step), per kind of device. */
   landing: { users: number; devices: DeviceCounts };
   screens: OnboardingScreenStat[];
+  /** The steps after the onboarding, in the order of AFTER_ONBOARDING_STEPS. */
+  afterOnboarding: AfterOnboardingStat[];
   /** When Amplitude computed these figures (they are kept a few minutes). */
   computedAt: string;
 };
@@ -141,9 +151,16 @@ export type AdminOnboardingScreen = {
   computedAt: string;
 };
 
+/**
+ * GET adminApi.onboardingStepDevices?days=&step=: a step after the onboarding (`step`: its index in
+ * AFTER_ONBOARDING_STEPS) per kind of device over the period, read when its drawer opens.
+ */
+export type AdminOnboardingStepDevices = { devices: DeviceCounts; computedAt: string };
+
 export const adminApi = {
   onboarding: "/api/admin/onboarding",
   onboardingScreen: "/api/admin/onboarding/screen",
+  onboardingStepDevices: "/api/admin/onboarding/step-devices",
   userDetails: (userId: string) => `/api/admin/users/${userId}/details`,
   saas: (userId: string, saasId: string) => `/api/admin/users/${userId}/saas/${saasId}`,
   discussion: (userId: string, conversationId: string) => `/api/admin/users/${userId}/discussions/${conversationId}`,

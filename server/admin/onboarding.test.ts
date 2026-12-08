@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  AFTER_ONBOARDING_STEPS,
   ANALYTICS_DOMAIN,
   ANALYTICS_EVENTS,
   isRobotUserAgent,
@@ -12,6 +13,8 @@ import {
 } from "@shared/analytics";
 import type { DeviceCounts } from "@shared/admin";
 import {
+  afterStepDevicesQueries,
+  afterStepQuery,
   answersQuery,
   costQueue,
   deviceKind,
@@ -20,9 +23,11 @@ import {
   IN_APP_BROWSERS,
   periodRange,
   queryCost,
+  readAfterOnboarding,
+  readAfterStepDevices,
   readAnswers,
+  readDevices,
   readFunnel,
-  readLandingDevices,
   readScreens,
   readStepTimes,
   readVisitors,
@@ -227,9 +232,9 @@ describe("readVisitors", () => {
   });
 });
 
-describe("readLandingDevices", () => {
-  test("sorts the landing page's visitors by device type and browser", () => {
-    const counts = readLandingDevices(
+describe("readDevices", () => {
+  test("sorts the visitors by device type and browser", () => {
+    const counts = readDevices(
       answer([
         [[0, "Windows; Chrome 117"], 3],
         [[0, "Apple iPhone; Chrome Mobile iOS 158"], 4],
@@ -238,6 +243,99 @@ describe("readLandingDevices", () => {
       ]),
     );
     expect(counts).toEqual(devices({ desktop: 4, mobile: 4, "in-app": 2 }));
+  });
+});
+
+describe("afterStepQuery", () => {
+  const now = new Date("2026-11-25T09:07:00Z");
+  const param = (query: [string, string][], name: string) => JSON.parse(query.find(([key]) => key === name)![1]);
+  const events = (query: [string, string][]) => query.filter(([key]) => key === "e").map(([, value]) => JSON.parse(value));
+  const productionSite = { subprop_type: "event", subprop_key: PAGE_DOMAIN_PROPERTY, subprop_op: "is", subprop_value: [ANALYTICS_DOMAIN] };
+
+  test("counts the visitors of a step the browser sends on the production site, in all or by device", () => {
+    expect(AFTER_ONBOARDING_STEPS.map((step) => step.event)).toEqual([
+      ANALYTICS_EVENTS.paywallViewed,
+      ANALYTICS_EVENTS.paywallOffersViewed,
+      ANALYTICS_EVENTS.checkoutStarted,
+      ANALYTICS_EVENTS.subscriptionStarted,
+    ]);
+    const query = afterStepQuery(30, 0, now);
+    expect(query.path).toBe("/events/segmentation");
+    const total = param(query.params, "e");
+    expect(total.event_type).toBe(ANALYTICS_EVENTS.paywallViewed);
+    expect(total.group_by).toBeUndefined();
+    // The production site's, then the freshness filter, which keeps every event of the step.
+    expect(total.filters).toEqual([productionSite, expect.objectContaining({ subprop_key: "step", subprop_op: "is not" })]);
+
+    const [byDevice, ...more] = afterStepDevicesQueries(30, 0, now);
+    expect(more).toEqual([]);
+    expect(param(byDevice.params, "e").group_by).toEqual([
+      { type: "user", value: "device_type" },
+      { type: "user", value: "os" },
+    ]);
+  });
+
+  // A payment tested through a tunnel sent "Subscription Started" from the development server.
+  test("counts the subscription, sent by the server, through a payment started on the production site", () => {
+    const query = afterStepQuery(30, 3, now);
+    expect(query.path).toBe("/funnels");
+    const [checkout, subscription] = events(query.params);
+    expect(checkout.event_type).toBe(ANALYTICS_EVENTS.checkoutStarted);
+    expect(checkout.filters).toContainEqual(productionSite);
+    expect(subscription.event_type).toBe(ANALYTICS_EVENTS.subscriptionStarted);
+    expect(subscription.filters).not.toContainEqual(productionSite);
+
+    const [outsideApps, insideApps] = afterStepDevicesQueries(30, 3, now);
+    expect(outsideApps.params).toContainEqual(["g", "device_type"]);
+    expect(param(outsideApps.params, "s")).toEqual([...humanVisitors(now), { prop: "os", op: "does not contain", values: IN_APP_BROWSERS }]);
+    expect(param(insideApps.params, "s")).toEqual([...humanVisitors(now), { prop: "os", op: "contains", values: IN_APP_BROWSERS }]);
+    expect(insideApps.params.find(([key]) => key === "g")).toBeUndefined();
+  });
+
+  test("changes from one computation to the next, leaves the robots out, fits Amplitude's limit at 30 days", () => {
+    const later = new Date("2026-11-25T10:37:00Z");
+    expect(afterStepQuery(30, 1, later)).not.toEqual(afterStepQuery(30, 1, now));
+    expect(afterStepQuery(30, 3, later)).not.toEqual(afterStepQuery(30, 3, now));
+    expect(param(afterStepQuery(7, 2, now).params, "s")).toEqual(humanVisitors(now));
+    // 29 days × (segment + robots) × (1 event, + 2 group-bys × 4 by device).
+    expect(queryCost("/events/segmentation", afterStepQuery(30, 2, now).params)).toBe(29 * 2 * 1);
+    expect(queryCost("/events/segmentation", afterStepDevicesQueries(30, 2, now)[0].params)).toBe(29 * 2 * 9);
+    // A funnel of 2 steps: 2 each.
+    expect(queryCost("/funnels", afterStepQuery(30, 3, now).params)).toBe(29 * 2 * 4);
+  });
+});
+
+describe("readAfterStepDevices", () => {
+  test("adds up the funnel's groups outside in-app browsers, then those inside them", () => {
+    const outsideApps = {
+      data: [
+        { groupValue: "Apple iPhone", cumulativeRaw: [3, 1] },
+        { groupValue: "Windows", cumulativeRaw: [2, 2] },
+        { groupValue: "Android", cumulativeRaw: [1, 0] },
+      ],
+    };
+    const insideApps = { data: [{ cumulativeRaw: [4, 1] }] };
+    expect(readAfterStepDevices(3, [outsideApps, insideApps])).toEqual(devices({ mobile: 1, desktop: 2, "in-app": 1 }));
+  });
+
+  test("reads a step the browser sends as the landing page's devices", () => {
+    expect(readAfterStepDevices(0, [answer([[[0, "Apple iPhone; Google 447"], 2]])])).toEqual(devices({ "in-app": 2 }));
+  });
+});
+
+describe("readAfterOnboarding", () => {
+  test("gives each step its visitors and the median time to the next one, from the funnel", () => {
+    // The whole funnel's time, then each step's from the one before: start → account → end → paywall
+    // → offers (4 s) → checkout (1 min) → subscription (nobody yet).
+    const funnel = { data: [{ cumulativeRaw: [9, 8, 7, 7, 6, 2, 0], medianTransTimes: [600000, 1, 2, 3, 4000, 60000, -1] }] };
+    // The subscription: those of the checkout (3) who subscribed (1).
+    const visitors = [answer([[0, 8]]), answer([[0, 6]]), answer([[0, 3]]), { data: [{ cumulativeRaw: [3, 1] }] }];
+    expect(readAfterOnboarding(funnel, visitors)).toEqual([
+      { label: "Paywall vu", users: 8, medianSeconds: 4 },
+      { label: "Offres vues", users: 6, medianSeconds: 60 },
+      { label: "Paiement commencé", users: 3, medianSeconds: null },
+      { label: "Abonné", users: 1, medianSeconds: null },
+    ]);
   });
 });
 
@@ -305,10 +403,31 @@ describe("statsQueries", () => {
     const first = JSON.parse(funnel[0][1]);
     expect(first.event_type).toBe(ANALYTICS_EVENTS.onboardingStepViewed);
     expect(first.filters[0]).toMatchObject({ subprop_key: "step_number", subprop_op: "is", subprop_value: ["1"] });
-    // The other filter excludes a label no screen has ("NN id").
-    expect(first.filters[1]).toMatchObject({ subprop_key: "step", subprop_op: "is not" });
-    expect(first.filters[1].subprop_value[0]).not.toMatch(/^\d+ \S+$/);
-    expect(JSON.parse(screens[0][1]).filters.every((f: { subprop_op: string }) => f.subprop_op === "is not")).toBe(true);
+    // The last filter excludes a label no screen has ("NN id").
+    expect(first.filters.at(-1)).toMatchObject({ subprop_key: "step", subprop_op: "is not" });
+    expect(first.filters.at(-1).subprop_value[0]).not.toMatch(/^\d+ \S+$/);
+    // Every labeled screen of the production site.
+    const screenFilters: { subprop_key: string; subprop_op: string }[] = JSON.parse(screens[0][1]).filters;
+    expect(screenFilters.filter((f) => f.subprop_key === "step").every((f) => f.subprop_op === "is not")).toBe(true);
+  });
+
+  // The browser sent development's events (localhost, a tunnel) before it stopped measuring them.
+  test("leaves development out of every figure, but the server's events", () => {
+    const now = new Date("2026-11-25T09:07:00Z");
+    const events = (query: [string, string][]) => query.filter(([key]) => /^e\d*$/.test(key)).map(([, value]) => JSON.parse(value));
+    const queries = [
+      ...Object.values(statsQueries(30, now)),
+      ...AFTER_ONBOARDING_STEPS.flatMap((_, step) => [afterStepQuery(30, step, now), ...afterStepDevicesQueries(30, step, now)].map((query) => query.params)),
+      screenTimeQuery(30, 0, false, now),
+      screenTimeQuery(30, 6, false, now),
+      screenTimeQuery(30, 34, true, now),
+      answersQuery(30, "profil", now),
+    ];
+    const productionSite = { subprop_type: "event", subprop_key: PAGE_DOMAIN_PROPERTY, subprop_op: "is", subprop_value: [ANALYTICS_DOMAIN] };
+    for (const event of queries.flatMap(events)) {
+      if (event.event_type === ANALYTICS_EVENTS.subscriptionStarted) expect(event.filters ?? []).not.toContainEqual(productionSite);
+      else expect(event.filters).toContainEqual(productionSite);
+    }
   });
 });
 

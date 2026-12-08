@@ -1,5 +1,11 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { adminApi, type AdminOnboardingScreen, type AdminOnboardingStats, type OnboardingStatsPeriod } from "@shared/admin";
+import {
+  adminApi,
+  type AdminOnboardingScreen,
+  type AdminOnboardingStats,
+  type AdminOnboardingStepDevices,
+  type OnboardingStatsPeriod,
+} from "@shared/admin";
 import { apiRequest } from "@/lib/api-client";
 
 /** The onboarding's funnel and screens over the period, read from Amplitude by the server (kept 5 min there too). */
@@ -28,6 +34,21 @@ export function useAdminOnboardingScreen(days: OnboardingStatsPeriod, screen: On
         signal,
       }),
     enabled: screen !== null,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+}
+
+/**
+ * A step after the onboarding opened from the list (`step`: its index in AFTER_ONBOARDING_STEPS; null:
+ * none) per kind of device over the period, from Amplitude (kept 5 min).
+ */
+export function useAdminOnboardingStepDevices(days: OnboardingStatsPeriod, step: number | null) {
+  return useQuery({
+    queryKey: ["admin-onboarding-step-devices", days, step],
+    queryFn: ({ signal }) =>
+      apiRequest<AdminOnboardingStepDevices>(adminApi.onboardingStepDevices, { query: { days, step: step! }, signal }),
+    enabled: step !== null,
     staleTime: 5 * 60 * 1000,
     retry: false,
   });

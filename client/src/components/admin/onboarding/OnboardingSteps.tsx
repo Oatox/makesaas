@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { AdminOnboardingStats, DeviceCounts, OnboardingStatsPeriod } from "@shared/admin";
 import { formatCount, formatRate } from "@/components/revenue/stats";
 import { cn } from "@/lib/utils";
@@ -9,30 +9,63 @@ import { StepDrawer } from "./StepDrawer";
 const FLAGGED_DROPS = 3;
 const MIN_FLAGGED_LOSS = 0.1;
 
-/** A row of the list: the landing page, then each position of the onboarding (its screens: one, or its branches). */
+/**
+ * A row of the list: the landing page, then each position of the onboarding (its screens: one, or its
+ * branches), then each step after it (the paywall, its offers, the checkout, the subscription).
+ */
 export type StepRow = {
   key: string;
+  kind: "landing" | "screen" | "after";
+  /** The screen's position in the onboarding; null for the landing page and the steps after it. */
   number: number | null;
   names: string[];
   users: number;
-  devices: DeviceCounts;
+  /** Per kind of device; null for a step after the onboarding, read when its drawer opens. */
+  devices: DeviceCounts | null;
   variants: { stepId: string; name: string; users: number }[];
+  /** A step after the onboarding: its index in AFTER_ONBOARDING_STEPS, and the median time from it to the next one. */
+  after: { step: number; medianSeconds: number | null } | null;
 };
 
-function stepRows({ landing, screens }: Pick<AdminOnboardingStats, "landing" | "screens">): StepRow[] {
+type StepsStats = Pick<AdminOnboardingStats, "landing" | "screens" | "afterOnboarding">;
+
+function stepRows({ landing, screens, afterOnboarding }: StepsStats): StepRow[] {
   return [
-    { key: "landing", number: null, names: ["Landing"], users: landing.users, devices: landing.devices, variants: [] },
-    ...screens.map((screen) => {
+    {
+      key: "landing",
+      kind: "landing",
+      number: null,
+      names: ["Landing"],
+      users: landing.users,
+      devices: landing.devices,
+      variants: [],
+      after: null,
+    },
+    ...screens.map((screen): StepRow => {
       const variants = screen.variants.map((variant) => ({ ...variant, name: screenName(variant.stepId) }));
       return {
         key: `screen-${screen.number}`,
+        kind: "screen",
         number: screen.number,
         names: variants.map((variant) => variant.name),
         users: screen.users,
         devices: screen.devices,
         variants,
+        after: null,
       };
     }),
+    ...afterOnboarding.map(
+      (stat, step): StepRow => ({
+        key: `after-${step}`,
+        kind: "after",
+        number: null,
+        names: [stat.label],
+        users: stat.users,
+        devices: null,
+        variants: [],
+        after: { step, medianSeconds: stat.medianSeconds },
+      }),
+    ),
   ];
 }
 
@@ -67,20 +100,12 @@ function StepLabel({ row }: { row: StepRow }) {
 }
 
 /**
- * The landing page and every screen of the onboarding in order: the visitors who reached it (a bar
- * against the landing page's) and the share of the step before who did; the biggest drops in red. A
- * click on a step opens it in a drawer (StepDrawer): who left there, the time spent on it, its answers,
- * its figures per kind of device.
+ * The landing page, every screen of the onboarding, then the steps after it up to the subscription, in
+ * order: the visitors who reached it (a bar against the landing page's) and the share of the step
+ * before who did; the biggest drops in red. A click on a step opens it in a drawer (StepDrawer): who
+ * left there, the time spent on it, its answers, its figures per kind of device.
  */
-export function OnboardingSteps({
-  days,
-  completed,
-  ...props
-}: Pick<AdminOnboardingStats, "landing" | "screens"> & {
-  days: OnboardingStatsPeriod;
-  /** The visitors who finished the onboarding (the funnel's step): what comes after the last screen. */
-  completed: number;
-}) {
+export function OnboardingSteps({ days, ...props }: StepsStats & { days: OnboardingStatsPeriod }) {
   const rows = stepRows(props);
   const drops = biggestDrops(rows);
   const first = rows[0].users || Math.max(...rows.map((row) => row.users), 0);
@@ -95,8 +120,9 @@ export function OnboardingSteps({
           Étape par étape
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Les visiteurs arrivés à chaque étape, et la part de ceux de l'étape d'avant. Les plus grosses chutes sont en
-          rouge. Clique sur une étape pour voir son détail : le temps passé, les réponses, les appareils.
+          Les visiteurs arrivés à chaque étape, de la landing à l'abonnement, et la part de ceux de l'étape d'avant. Les
+          plus grosses chutes sont en rouge. Clique sur une étape pour voir son détail : le temps passé, les réponses, les
+          appareils.
         </p>
 
         {props.screens.length === 0 && rows[0].users === 0 ? (
@@ -107,47 +133,58 @@ export function OnboardingSteps({
               const previous = rows[index - 1];
               const isSelected = index === open;
               const flagged = drops.has(index);
+              const startsAfter = row.kind === "after" && previous?.kind !== "after";
 
               return (
-                <li key={row.key}>
-                  <button
-                    type="button"
-                    onClick={() => setOpenKey(row.key)}
-                    aria-haspopup="dialog"
-                    className={cn(
-                      "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 rounded-lg px-2 py-2 text-left transition-colors",
-                      "sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_5rem] sm:py-2.5",
-                      "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isSelected && "bg-muted/60",
-                    )}
-                  >
-                    <span className="col-start-1 row-start-1 min-w-0">
-                      <StepLabel row={row} />
-                    </span>
-                    <span className="col-span-2 col-start-1 row-start-2 h-2 overflow-hidden rounded-full bg-muted sm:col-span-1 sm:col-start-2 sm:row-start-1">
-                      <span
-                        className={cn(
-                          "block h-full rounded-full transition-colors",
-                          isSelected ? "bg-foreground" : "bg-muted-foreground/45",
-                        )}
-                        style={{ width: `${first ? Math.min((row.users / first) * 100, 100) : 0}%` }}
-                      />
-                    </span>
-                    <span className="col-start-2 row-start-1 text-right sm:col-start-3">
-                      <span className="block text-sm font-medium tabular-nums">{formatCount(row.users)}</span>
-                      {previous && (
+                <Fragment key={row.key}>
+                  {startsAfter && (
+                    <li
+                      role="presentation"
+                      className="px-2 pb-1 pt-4 text-xs font-medium uppercase tracking-wide text-muted-foreground"
+                    >
+                      Après l'onboarding
+                    </li>
+                  )}
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setOpenKey(row.key)}
+                      aria-haspopup="dialog"
+                      className={cn(
+                        "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 rounded-lg px-2 py-2 text-left transition-colors",
+                        "sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_5rem] sm:py-2.5",
+                        "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        isSelected && "bg-muted/60",
+                      )}
+                    >
+                      <span className="col-start-1 row-start-1 min-w-0">
+                        <StepLabel row={row} />
+                      </span>
+                      <span className="col-span-2 col-start-1 row-start-2 h-2 overflow-hidden rounded-full bg-muted sm:col-span-1 sm:col-start-2 sm:row-start-1">
                         <span
                           className={cn(
-                            "block text-xs tabular-nums",
-                            flagged ? "font-semibold text-destructive" : "text-muted-foreground",
+                            "block h-full rounded-full transition-colors",
+                            isSelected ? "bg-foreground" : "bg-muted-foreground/45",
                           )}
-                        >
-                          {previous.users ? formatRate(row.users / previous.users) : "—"}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                </li>
+                          style={{ width: `${first ? Math.min((row.users / first) * 100, 100) : 0}%` }}
+                        />
+                      </span>
+                      <span className="col-start-2 row-start-1 text-right sm:col-start-3">
+                        <span className="block text-sm font-medium tabular-nums">{formatCount(row.users)}</span>
+                        {previous && (
+                          <span
+                            className={cn(
+                              "block text-xs tabular-nums",
+                              flagged ? "font-semibold text-destructive" : "text-muted-foreground",
+                            )}
+                          >
+                            {previous.users ? formatRate(row.users / previous.users) : "—"}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                </Fragment>
               );
             })}
           </ol>
@@ -158,7 +195,6 @@ export function OnboardingSteps({
         days={days}
         rows={rows}
         index={open}
-        completed={completed}
         drops={drops}
         onIndexChange={(index) => setOpenKey(index === null ? null : rows[index].key)}
       />

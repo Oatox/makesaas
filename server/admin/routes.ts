@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { z } from "zod";
 import { adminApi, isOnboardingStatsPeriod, MAX_ANSWER_KEYS } from "@shared/admin";
+import { AFTER_ONBOARDING_STEPS } from "@shared/analytics";
 import { SUBSCRIPTION_SUMMARY_COLUMNS, grantsAccess, renewsBilling, type SubscriptionSummary } from "@shared/billing";
 import { getBillingService } from "../billing/routes";
 import { getUserId, requireAdmin } from "../lib/auth";
@@ -10,7 +11,7 @@ import { supabaseAdmin } from "../lib/supabase-admin";
 import { removeUserFiles } from "../storage/files";
 import { mapProviders, mapSessionRow, type AdminSessionPayload } from "./mappers";
 import { JOURNEY_PROFILE_COLUMNS, readDiscussion, readJourney, readSaasDetail } from "./member";
-import { readOnboardingScreen, readOnboardingStats } from "./onboarding";
+import { readOnboardingScreen, readOnboardingStats, readOnboardingStepDevices } from "./onboarding";
 
 const userParamsSchema = z.object({ id: z.string().uuid() });
 const sessionParamsSchema = userParamsSchema.extend({ sessionId: z.string().uuid() });
@@ -28,6 +29,10 @@ const onboardingScreenQuerySchema = onboardingQuerySchema.extend({
     .default("")
     .transform((keys) => Array.from(new Set(keys.split(",").filter(Boolean))))
     .pipe(z.array(z.string().regex(/^[a-z0-9_-]{1,40}$/i)).max(MAX_ANSWER_KEYS)),
+});
+const onboardingStepDevicesQuerySchema = onboardingQuerySchema.extend({
+  // A step after the onboarding: its index in AFTER_ONBOARDING_STEPS.
+  step: z.coerce.number().int().min(0).max(AFTER_ONBOARDING_STEPS.length - 1),
 });
 
 const updateUserBodySchema = z
@@ -181,6 +186,16 @@ export function registerAdminRoutes(app: Express) {
     asyncRoute(async (req, res) => {
       const { days, number, last, keys } = parseInput(onboardingScreenQuerySchema, req.query);
       res.json(await readOnboardingScreen(days, number, last, keys));
+    }),
+  );
+
+  // A step after the onboarding opened from the list (the paywall, the checkout...): its visitors per kind of device (./onboarding.ts).
+  app.get(
+    adminApi.onboardingStepDevices,
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      const { days, step } = parseInput(onboardingStepDevicesQuerySchema, req.query);
+      res.json(await readOnboardingStepDevices(days, step));
     }),
   );
 

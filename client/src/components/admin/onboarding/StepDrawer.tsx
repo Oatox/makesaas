@@ -6,11 +6,11 @@ import { formatCount, formatRate } from "@/components/revenue/stats";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAdminOnboardingScreen } from "@/hooks/use-admin-onboarding";
+import { useAdminOnboardingScreen, useAdminOnboardingStepDevices } from "@/hooks/use-admin-onboarding";
 import { cn } from "@/lib/utils";
 import { DeviceBreakdown } from "./DeviceBreakdown";
 import type { StepRow } from "./OnboardingSteps";
-import { screenKind } from "./screen-names";
+import { afterStepDescription, screenKind } from "./screen-names";
 import { countChoices, isWrittenAnswer, screenQuestions, type ScreenQuestion } from "./screen-questions";
 
 const tenths = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
@@ -30,8 +30,6 @@ type StepDrawerProps = {
   rows: StepRow[];
   /** The row shown; null: closed. */
   index: number | null;
-  /** The visitors who finished the onboarding: what comes after its last screen. */
-  completed: number;
   /** The rows flagged among the biggest drops (their index). */
   drops: Map<number, number>;
   onIndexChange: (index: number | null) => void;
@@ -40,7 +38,8 @@ type StepDrawerProps = {
 /**
  * A step of the list in a drawer: its visitors, those who left there, the time they stay on it (median),
  * its branches, the answers to its questions (read from Amplitude when it opens) and its figures per
- * kind of device. The steps before and after open with the arrows (← → too).
+ * kind of device (for a step after the onboarding, read when it opens). The steps before and after open
+ * with the arrows (← → too).
  */
 export function StepDrawer({ index, rows, onIndexChange, ...props }: StepDrawerProps) {
   const row = index !== null ? rows[index] : undefined;
@@ -57,7 +56,7 @@ export function StepDrawer({ index, rows, onIndexChange, ...props }: StepDrawerP
         {row && index !== null && (
           <>
             <SheetTitle className="sr-only">{row.names[0]}</SheetTitle>
-            <SheetDescription className="sr-only">Le détail de cette étape de l'onboarding.</SheetDescription>
+            <SheetDescription className="sr-only">Le détail de cette étape du parcours.</SheetDescription>
             <StepDetail key={row.key} index={index} rows={rows} onGo={go} {...props} />
           </>
         )}
@@ -70,50 +69,70 @@ function StepDetail({
   days,
   rows,
   index,
-  completed,
   drops,
   onGo,
 }: Omit<StepDrawerProps, "index" | "onIndexChange"> & { index: number; onGo: (index: number) => void }) {
   const row = rows[index];
   const previous = rows[index - 1] as StepRow | undefined;
   const following = rows[index + 1] as StepRow | undefined;
-  const isLanding = row.number === null;
-  const isLast = !isLanding && !following;
-  const lastNumber = rows[rows.length - 1].number ?? 0;
+  const isLanding = row.kind === "landing";
+  const isAfter = row.kind === "after";
+  // The onboarding's last screen: its time runs to the onboarding's end.
+  const isLastScreen = row.kind === "screen" && following?.kind !== "screen";
+  const lastNumber = rows.reduce((last, step) => step.number ?? last, 0);
 
-  // Those who did not reach what comes after: the next screen, or the end of the onboarding.
-  const lost = Math.max(0, row.users - (following ? following.users : completed));
-  // The list flags the step after the drop: its visitors left on this screen.
+  // Those who did not reach the step after (nobody leaves the last one: the subscription).
+  const lost = following ? Math.max(0, row.users - following.users) : null;
+  // The list flags the step after the drop: its visitors left on this one.
   const lostFlagged = drops.has(index + 1);
 
   const variants = row.variants.map((variant) => ({ ...variant, questions: screenQuestions(variant.stepId) }));
   const keys = Array.from(new Set(variants.flatMap((variant) => variant.questions.map((question) => question.key)))).slice(0, MAX_ANSWER_KEYS);
-  const screen = useAdminOnboardingScreen(days, { number: row.number ?? 0, last: isLast, keys });
+  // A step after the onboarding reads nothing more here: its time comes with the list, its devices below.
+  const screen = useAdminOnboardingScreen(days, isAfter ? null : { number: row.number ?? 0, last: isLastScreen, keys });
   const answers = new Map(screen.data?.answers.map((answer) => [answer.key, answer]));
   const kind = row.variants[0] ? screenKind(row.variants[0].stepId) : null;
+  const description = row.after ? afterStepDescription(row.after.step) : null;
   const written = row.variants.some((variant) => isWrittenAnswer(variant.stepId));
   // A single question titled like the screen needs no heading of its own.
   const askedQuestions = variants.flatMap((variant) => variant.questions.map((question) => ({ variant, question })));
   const headed = askedQuestions.length > 1 || variants.length > 1;
 
-  const time = screen.isPending ? null : screen.data?.medianSeconds;
+  const timePending = !isAfter && screen.isPending;
+  const time = row.after ? row.after.medianSeconds : screen.data?.medianSeconds;
+  const timeDetail = isLanding
+    ? "médiane, jusqu'au 1er écran"
+    : isAfter
+      ? `médiane, jusqu'à « ${following?.names[0]} »`
+      : isLastScreen
+        ? "médiane, jusqu'à la fin de l'onboarding"
+        : "médiane, jusqu'à l'écran suivant";
   const figures: { label: string; value: ReactNode; detail: string; alert?: boolean }[] = [
     {
       label: isLanding ? "Visiteurs" : "Arrivés",
       value: formatCount(row.users),
       detail: !previous ? "ont vu la landing" : previous.users ? `${formatRate(row.users / previous.users)} de l'étape d'avant` : "—",
     },
-    {
-      label: isLanding ? "Partis sans commencer" : "Partis ici",
-      value: formatCount(lost),
-      detail: row.users ? `${formatRate(lost / row.users)} ${isLanding ? "des visiteurs" : "des arrivés"}` : "—",
-      alert: lostFlagged && lost > 0,
-    },
-    {
-      label: isLanding ? "Avant de commencer" : "Temps passé",
-      value: screen.isPending ? <Skeleton className="h-8 w-16" /> : time != null ? formatDuration(time) : "—",
-      detail: isLanding ? "médiane, jusqu'au 1er écran" : isLast ? "médiane, jusqu'à la fin" : "médiane, jusqu'à l'écran suivant",
-    },
+    ...(lost !== null
+      ? [
+          {
+            label: isLanding ? "Partis sans commencer" : "Partis ici",
+            value: formatCount(lost),
+            detail: row.users ? `${formatRate(lost / row.users)} ${isLanding ? "des visiteurs" : "des arrivés"}` : "—",
+            alert: lostFlagged && lost > 0,
+          },
+        ]
+      : []),
+    // The subscription, the last step, has nothing after it to time.
+    ...(!isAfter || following
+      ? [
+          {
+            label: isLanding ? "Avant de commencer" : "Temps passé",
+            value: timePending ? <Skeleton className="h-8 w-16" /> : time != null ? formatDuration(time) : "—",
+            detail: timeDetail,
+          },
+        ]
+      : []),
     ...(isLanding
       ? []
       : [
@@ -129,10 +148,15 @@ function StepDetail({
     <div className="space-y-7">
       <header className="pr-12">
         <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-          {isLanding ? "Avant l'onboarding" : `Étape ${String(row.number).padStart(2, "0")} sur ${lastNumber}`}
+          {isLanding
+            ? "Avant l'onboarding"
+            : isAfter
+              ? "Après l'onboarding"
+              : `Étape ${String(row.number).padStart(2, "0")} sur ${lastNumber}`}
           {kind && <span className="text-muted-foreground"> · {kind}</span>}
         </p>
         <h2 className="mt-1 font-display text-2xl font-light leading-tight">{row.names[0]}</h2>
+        {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
         {variants.length > 1 && (
           <p className="mt-1.5 text-sm text-muted-foreground">
             L'écran change selon la réponse à l'étape d'avant : {variants.length} variantes.
@@ -219,9 +243,48 @@ function StepDetail({
       )}
 
       <Section title="Par appareil">
-        <DeviceBreakdown row={row} previous={previous} />
+        <StepDevices days={days} row={row} previous={previous} />
       </Section>
     </div>
+  );
+}
+
+/**
+ * A step per kind of device, against the step before: the landing page's and the screens' come with
+ * the list; those of the steps after the onboarding are read from Amplitude when their drawer opens.
+ */
+function StepDevices({ days, row, previous }: { days: OnboardingStatsPeriod; row: StepRow; previous?: StepRow }) {
+  const own = useAdminOnboardingStepDevices(days, row.after?.step ?? null);
+  const before = useAdminOnboardingStepDevices(days, previous?.after?.step ?? null);
+  const devices = row.devices ?? own.data?.devices;
+  const previousDevices = previous && (previous.devices ?? before.data?.devices);
+  const failed = [own, before].find((query) => query.isError);
+
+  if (failed) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-destructive">
+        {failed.error?.message}
+        <Button variant="outline" size="sm" onClick={() => failed.refetch()} disabled={failed.isFetching}>
+          Réessayer
+        </Button>
+      </div>
+    );
+  }
+  if (!devices || (previous && !previousDevices)) {
+    return (
+      <div className="space-y-3" aria-busy="true" aria-label="Chargement des appareils">
+        <Skeleton className="h-3 w-48" />
+        {[0, 1, 2].map((item) => (
+          <Skeleton key={item} className="h-10 w-full" />
+        ))}
+      </div>
+    );
+  }
+  return (
+    <DeviceBreakdown
+      row={{ users: row.users, devices }}
+      previous={previous && previousDevices ? { users: previous.users, devices: previousDevices } : undefined}
+    />
   );
 }
 

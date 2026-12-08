@@ -1,3 +1,4 @@
+import { AFTER_ONBOARDING_STEPS, ANALYTICS_EVENTS } from "@shared/analytics";
 import { ONBOARDING_STEPS, type OnboardingStep } from "@/components/onboarding/steps";
 
 const STEPS_BY_ID = new Map(ONBOARDING_STEPS.map((step) => [step.id, step]));
@@ -68,4 +69,18 @@ export function screenName(stepId: string): string {
 export function screenKind(stepId: string): string | null {
   const step = STEPS_BY_ID.get(stepId);
   return step ? KINDS_BY_TYPE[step.type] : null;
+}
+
+/** What each step after the onboarding counts (AFTER_ONBOARDING_STEPS), by its event, for the admin. */
+const AFTER_STEP_DESCRIPTIONS: Record<string, string> = {
+  [ANALYTICS_EVENTS.paywallViewed]: "La page d'abonnement ouverte : sa promesse, ou ses offres si elle a déjà été vue.",
+  [ANALYTICS_EVENTS.paywallOffersViewed]: "Les offres affichées, avec le paiement Whop sous elles.",
+  [ANALYTICS_EVENTS.checkoutStarted]: "Un clic dans le formulaire de paiement Whop.",
+  [ANALYTICS_EVENTS.subscriptionStarted]: "Le paiement reçu par Whop : l'abonnement ouvre l'app.",
+};
+
+/** What a step after the onboarding counts (`step`: its index in AFTER_ONBOARDING_STEPS). */
+export function afterStepDescription(step: number): string | null {
+  const event = AFTER_ONBOARDING_STEPS[step]?.event;
+  return (event && AFTER_STEP_DESCRIPTIONS[event]) || null;
 }

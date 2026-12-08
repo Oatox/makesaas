@@ -28,6 +28,12 @@ export const ANALYTICS_EVENTS = {
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[keyof typeof ANALYTICS_EVENTS];
 
+/**
+ * The events the server sends (server/lib/analytics.ts): they have no page, so no domain to tell the
+ * production site's from development's (the others carry `[Amplitude] Page Domain`).
+ */
+export const SERVER_EVENTS: readonly string[] = [ANALYTICS_EVENTS.subscriptionStarted];
+
 /** The page views of the SDK's autocapture, their path ("/" for the landing page) and their domain. */
 export const PAGE_VIEWED_EVENT = "[Amplitude] Page Viewed";
 export const PAGE_PATH_PROPERTY = "[Amplitude] Page Path";
@@ -115,6 +121,14 @@ export const ONBOARDING_FUNNEL: FunnelStep[] = [
   { event: ANALYTICS_EVENTS.checkoutStarted, label: "Paiement commencé" },
   { event: ANALYTICS_EVENTS.subscriptionStarted, label: "Abonné" },
 ];
+
+/**
+ * The funnel's steps after the onboarding's end (the paywall, its offers, the checkout, the
+ * subscription): the admin's step-by-step list shows them after the onboarding's screens.
+ */
+export const AFTER_ONBOARDING_STEPS = ONBOARDING_FUNNEL.slice(
+  ONBOARDING_FUNNEL.findIndex((step) => step.event === ANALYTICS_EVENTS.onboardingCompleted) + 1,
+);
 
 /** Prefix of the user properties holding the onboarding answers (`onboarding_experience`...). */
 export const ONBOARDING_PROPERTY_PREFIX = "onboarding_";

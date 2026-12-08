@@ -1,7 +1,6 @@
-import { DEVICE_KINDS, type DeviceKind } from "@shared/admin";
+import { DEVICE_KINDS, type DeviceCounts, type DeviceKind } from "@shared/admin";
 import { formatCount, formatRate } from "@/components/revenue/stats";
 import { cn } from "@/lib/utils";
-import type { StepRow } from "./OnboardingSteps";
 
 const DEVICES: Record<DeviceKind, { label: string; hint?: string }> = {
   desktop: { label: "Ordinateur" },
@@ -12,13 +11,16 @@ const DEVICES: Record<DeviceKind, { label: string; hint?: string }> = {
 
 type DeviceLine = { kind: DeviceKind; users: number; rate: number | null };
 
+/** A step's visitors, in all and per kind of device. */
+export type DeviceStep = { users: number; devices: DeviceCounts };
+
 /**
  * A step of the list per kind of device (in its drawer, StepDrawer): the visitors who reached it and
  * the share of those of the step before who did, a tick at the share over all devices; the device far
  * below it is flagged. For the landing page, which has no step before, the share of its visitors each
  * kind of device brings.
  */
-export function DeviceBreakdown({ row, previous }: { row: StepRow; previous?: StepRow }) {
+export function DeviceBreakdown({ row, previous }: { row: DeviceStep; previous?: DeviceStep }) {
   const total = DEVICE_KINDS.reduce((sum, kind) => sum + row.devices[kind], 0);
   const lines: DeviceLine[] = DEVICE_KINDS.map((kind) => {
     const users = row.devices[kind];

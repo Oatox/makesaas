@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  AFTER_ONBOARDING_STEPS,
   ANALYTICS_DOMAIN,
   ANALYTICS_EVENTS,
   DESKTOP_BROWSERS,
@@ -11,10 +12,13 @@ import {
   PAGE_PATH_PROPERTY,
   PAGE_VIEWED_EVENT,
   ROBOT_BROWSER_NAMES,
+  SERVER_EVENTS,
 } from "@shared/analytics";
 import type {
   AdminOnboardingScreen,
   AdminOnboardingStats,
+  AdminOnboardingStepDevices,
+  AfterOnboardingStat,
   DeviceCounts,
   DeviceKind,
   OnboardingAnswerStat,
@@ -28,11 +32,13 @@ import { logger } from "../lib/logger";
 
 /**
  * The admin's Onboarding page (/admin/onboarding): the funnel from the landing page's views (counted
- * apart) to the subscription and the visitors who reach each screen, in all and per kind of device;
- * then, for a screen opened, the time visitors stay on it and the answers to its questions. Read from
+ * apart) to the subscription, the visitors who reach each screen, in all and per kind of device, and
+ * those who reach each step after the onboarding (the paywall, its offers, the checkout, the
+ * subscription); then, for a screen opened, the time visitors stay on it and the answers to its
+ * questions, and for a step after the onboarding, its visitors per kind of device. Read from
  * Amplitude's Dashboard REST API with the project's keys (VITE_AMPLITUDE_API_KEY and the server-only
  * AMPLITUDE_SECRET_KEY). Kept a few minutes: each query counts against Amplitude's rate limit.
- * Robots are left out of every figure (humanVisitors).
+ * Robots are left out of every figure (humanVisitors), and development's visits (onProductionSite).
  */
 
 const CACHE_MS = 5 * 60 * 1000;
@@ -48,6 +54,8 @@ const cache = new Map<OnboardingStatsPeriod, { at: number; stats: AdminOnboardin
 const timesCache = new Map<string, { at: number; seconds: number | null }>();
 /** The answers to one question over a period, by `<days>:<key>`. */
 const answersCache = new Map<string, { at: number; answer: OnboardingAnswerStat }>();
+/** A step after the onboarding per kind of device over a period, by `<days>:<step>`. */
+const stepDevicesCache = new Map<string, { at: number; devices: DeviceCounts }>();
 
 type EventFilter = { subprop_type: "event" | "user"; subprop_key: string; subprop_op: string; subprop_value: string[] };
 type QueryEvent = { event_type: string; filters?: EventFilter[]; group_by?: { type: "event" | "user"; value: string }[] };
@@ -97,6 +105,16 @@ export function humanVisitors(now: Date): SegmentCondition[] {
  * that Amplitude computes it again. The cache above (CACHE_MS) still spares its rate limit.
  */
 const freshnessFilter = (now: number) => eventFilter("step", "is not", `fresh-${now}`);
+
+/** The events of the production site (ANALYTICS_DOMAIN), not of localhost or a tunnel during development. */
+const PRODUCTION_SITE = eventFilter(PAGE_DOMAIN_PROPERTY, "is", ANALYTICS_DOMAIN);
+
+/**
+ * The filter keeping only the production site's events of this type: the browser sent development's
+ * too before it stopped measuring them, and they stay in Amplitude (a test of the onboarding, a payment
+ * started on localhost). The server's events have no page to filter them on: they are all kept.
+ */
+const onProductionSite = (event: string): EventFilter[] => (SERVER_EVENTS.includes(event) ? [] : [PRODUCTION_SITE]);
 
 /** The period's first and last days, as Amplitude takes them (YYYYMMDD, in the project's time zone, UTC). */
 export function periodRange(days: number, now = new Date()) {
@@ -351,8 +369,11 @@ export function readVisitors(body: unknown): number {
   return segmentationResponseSchema.parse(body).data.seriesCollapsed[0]?.[0]?.value ?? 0;
 }
 
-/** The landing page's visitors per kind of device, from its views grouped by device type and browser. */
-export function readLandingDevices(body: unknown): DeviceCounts {
+/**
+ * Visitors per kind of device, from events grouped by device type and browser (BY_DEVICE: the landing
+ * page's views, a step after the onboarding).
+ */
+export function readDevices(body: unknown): DeviceCounts {
   const devices = noDevices();
   for (const { label, users } of segmentationGroups(body)) {
     const [deviceType = "", os = ""] = label.split("; ");
@@ -364,7 +385,7 @@ export function readLandingDevices(body: unknown): DeviceCounts {
 /** The views of the onboarding's screen at this position, whichever branch. */
 const screenEvent = (number: number, fresh: EventFilter): QueryEvent => ({
   event_type: ANALYTICS_EVENTS.onboardingStepViewed,
-  filters: [eventFilter("step_number", "is", String(number)), fresh],
+  filters: [eventFilter("step_number", "is", String(number)), ...onProductionSite(ANALYTICS_EVENTS.onboardingStepViewed), fresh],
 });
 
 /** A funnel over the period, of the visitors in `segment`: its steps in this order, within the conversion window. */
@@ -392,10 +413,22 @@ const segmentationParams = (events: QueryEvent[], start: string, end: string, se
   ["s", JSON.stringify(segment)],
 ];
 
+/**
+ * Each visitor's device type and browser, to tell their kind of device (deviceKind). Added up, the
+ * groups would count twice a visitor seen on two devices: a total is its own query.
+ */
+const BY_DEVICE: QueryEvent["group_by"] = [
+  { type: "user", value: "device_type" },
+  { type: "user", value: "os" },
+];
+
+/** The visitors in in-app browsers (TikTok's, Instagram's...), or the others: a segment condition. */
+const inApps = (op: "contains" | "does not contain"): SegmentCondition => ({ prop: "os", op, values: IN_APP_BROWSERS });
+
 /** The landing page's views: autocapture's page views of "/" on the production site (not in development). */
 const landingViews = (fresh: EventFilter): QueryEvent => ({
   event_type: PAGE_VIEWED_EVENT,
-  filters: [eventFilter(PAGE_PATH_PROPERTY, "is", "/"), eventFilter(PAGE_DOMAIN_PROPERTY, "is", ANALYTICS_DOMAIN), fresh],
+  filters: [eventFilter(PAGE_PATH_PROPERTY, "is", "/"), ...onProductionSite(PAGE_VIEWED_EVENT), fresh],
 });
 
 /**
@@ -412,26 +445,17 @@ export function statsQueries(days: OnboardingStatsPeriod, now = new Date()) {
     event_type: step.event,
     filters: [
       ...(step.where ? [eventFilter(step.where.property, "is", step.where.value)] : []),
+      ...onProductionSite(step.event),
       ...(step.event === ANALYTICS_EVENTS.onboardingStepViewed ? [fresh] : []),
     ],
   }));
   const screensEvent = (byDevice = false): QueryEvent => ({
     event_type: ANALYTICS_EVENTS.onboardingStepViewed,
-    filters: [eventFilter("step", "is not", "(none)"), fresh],
+    filters: [eventFilter("step", "is not", "(none)"), ...onProductionSite(ANALYTICS_EVENTS.onboardingStepViewed), fresh],
     group_by: [{ type: "event", value: "step" }, ...(byDevice ? [{ type: "user" as const, value: "device_type" }] : [])],
   });
   // Page views have no `step`: the freshness filter reads "(none)" there and keeps them all.
-  const landingEvent = (byDevice = false): QueryEvent => ({
-    ...landingViews(fresh),
-    // Added up, the groups would count twice a visitor seen on two devices: the total is its own query.
-    ...(byDevice && {
-      group_by: [
-        { type: "user" as const, value: "device_type" },
-        { type: "user" as const, value: "os" },
-      ],
-    }),
-  });
-  const inApps = (op: "contains" | "does not contain"): SegmentCondition => ({ prop: "os", op, values: IN_APP_BROWSERS });
+  const landingEvent = (byDevice = false): QueryEvent => ({ ...landingViews(fresh), ...(byDevice && { group_by: BY_DEVICE }) });
   const segmentation = (event: QueryEvent, ...more: SegmentCondition[]) => segmentationParams([event], start, end, [...humans, ...more]);
 
   return {
@@ -444,16 +468,109 @@ export function statsQueries(days: OnboardingStatsPeriod, now = new Date()) {
   };
 }
 
+/** A query of Amplitude's Dashboard REST API: its endpoint and its parameters. */
+export type AmplitudeQuery = { path: "/funnels" | "/events/segmentation"; params: [string, string][] };
+
+/** The events of a step after the onboarding (on the production site, when the browser sends them). */
+function afterStepEvent(step: number, now: Date): QueryEvent {
+  const { event, where } = AFTER_ONBOARDING_STEPS[step];
+  return {
+    event_type: event,
+    // The freshness filter on a property these events lack reads "(none)" and keeps them all.
+    filters: [...(where ? [eventFilter(where.property, "is", where.value)] : []), ...onProductionSite(event), freshnessFilter(now.getTime())],
+  };
+}
+
+/**
+ * A step after the onboarding that the server sends (the subscription) has no domain to leave out
+ * development's (a payment tested through a tunnel): it counts those who did the step before it on the
+ * production site, then it, within the conversion window (a funnel of these two steps).
+ */
+const throughStepBefore = (step: number) => step > 0 && SERVER_EVENTS.includes(AFTER_ONBOARDING_STEPS[step].event);
+
+/**
+ * The visitors of a step after the onboarding (`step`: its index in AFTER_ONBOARDING_STEPS) over the
+ * period: as for the screens, all those who did it in the period, whether they started the onboarding
+ * in it or before (not the funnel's); for a step the server sends, through the step before it.
+ */
+export function afterStepQuery(days: OnboardingStatsPeriod, step: number, now = new Date()): AmplitudeQuery {
+  const { start, end } = periodRange(days, now);
+  const event = afterStepEvent(step, now);
+  return throughStepBefore(step)
+    ? { path: "/funnels", params: funnelParams([afterStepEvent(step - 1, now), event], start, end, humanVisitors(now)) }
+    : { path: "/events/segmentation", params: segmentationParams([event], start, end, humanVisitors(now)) };
+}
+
+/**
+ * The same per kind of device: grouped by device type and browser; for a step the server sends, two
+ * funnels (outside in-app browsers by device type, then inside them), a funnel taking one group-by.
+ */
+export function afterStepDevicesQueries(days: OnboardingStatsPeriod, step: number, now = new Date()): AmplitudeQuery[] {
+  const { start, end } = periodRange(days, now);
+  const humans = humanVisitors(now);
+  const event = afterStepEvent(step, now);
+  if (!throughStepBefore(step)) {
+    return [{ path: "/events/segmentation", params: segmentationParams([{ ...event, group_by: BY_DEVICE }], start, end, humans) }];
+  }
+  const events = [afterStepEvent(step - 1, now), event];
+  return [
+    { path: "/funnels", params: [...funnelParams(events, start, end, [...humans, inApps("does not contain")]), ["g", "device_type"]] },
+    { path: "/funnels", params: funnelParams(events, start, end, [...humans, inApps("contains")]) },
+  ];
+}
+
+/** A funnel's answer, one element per group when grouped (`groupValue`: "Apple iPhone"). */
+const groupedFunnelSchema = z.object({
+  data: z.array(z.object({ groupValue: z.union([z.string(), z.number()]).optional(), cumulativeRaw: z.array(z.number()) })),
+});
+
+/** The visitors of a step after the onboarding, from afterStepQuery's answer. */
+export function readAfterStepVisitors(step: number, body: unknown): number {
+  return throughStepBefore(step) ? (groupedFunnelSchema.parse(body).data[0]?.cumulativeRaw[1] ?? 0) : readVisitors(body);
+}
+
+/** A step after the onboarding per kind of device, from afterStepDevicesQueries' answers, in order. */
+export function readAfterStepDevices(step: number, [first, insideApps]: unknown[]): DeviceCounts {
+  if (!throughStepBefore(step)) return readDevices(first);
+  const devices = noDevices();
+  for (const group of groupedFunnelSchema.parse(first).data) {
+    devices[deviceKind(String(group.groupValue ?? ""))] += group.cumulativeRaw[1] ?? 0;
+  }
+  devices["in-app"] += groupedFunnelSchema.parse(insideApps).data[0]?.cumulativeRaw[1] ?? 0;
+  return devices;
+}
+
+/**
+ * The steps after the onboarding: each one's visitors (afterStepQuery's answers, in order), and the
+ * median time from it to the next one, from the funnel's answer (which goes on to the subscription).
+ */
+export function readAfterOnboarding(funnel: unknown, visitors: unknown[]): AfterOnboardingStat[] {
+  const times = readStepTimes(funnel);
+  return AFTER_ONBOARDING_STEPS.map((step, index) => {
+    const position = ORDERED_STEPS.indexOf(step);
+    return {
+      label: step.label,
+      users: readAfterStepVisitors(index, visitors[index]),
+      medianSeconds: position < ORDERED_STEPS.length - 1 ? (times[position] ?? null) : null,
+    };
+  });
+}
+
 async function computeStats(days: OnboardingStatsPeriod): Promise<AdminOnboardingStats> {
-  const queries = statsQueries(days);
+  const now = new Date();
+  const queries = statsQueries(days, now);
   // Asked all at once, run in turn (inTurn).
-  const [funnel, screens, screensOutsideApps, screensInsideApps, landingTotal, landing] = await Promise.all([
+  const [funnel, screens, screensOutsideApps, screensInsideApps, landingTotal, landing, ...after] = await Promise.all([
     queryAmplitude("/funnels", queries.funnel),
     queryAmplitude("/events/segmentation", queries.screens),
     queryAmplitude("/events/segmentation", queries.screensOutsideApps),
     queryAmplitude("/events/segmentation", queries.screensInsideApps),
     queryAmplitude("/events/segmentation", queries.landingTotal),
     queryAmplitude("/events/segmentation", queries.landing),
+    ...AFTER_ONBOARDING_STEPS.map((_, step) => {
+      const query = afterStepQuery(days, step, now);
+      return queryAmplitude(query.path, query.params);
+    }),
   ]);
 
   return read(() => {
@@ -461,8 +578,9 @@ async function computeStats(days: OnboardingStatsPeriod): Promise<AdminOnboardin
     return {
       days,
       funnel: readFunnel(funnel, landingUsers),
-      landing: { users: landingUsers, devices: readLandingDevices(landing) },
+      landing: { users: landingUsers, devices: readDevices(landing) },
       screens: readScreens(screens, screensOutsideApps, screensInsideApps),
+      afterOnboarding: readAfterOnboarding(funnel, after),
       computedAt: new Date().toISOString(),
     };
   });
@@ -490,7 +608,7 @@ const answerProperty = (key: string) => `gp:${ONBOARDING_PROPERTY_PREFIX}${key}`
 export function answersQuery(days: OnboardingStatsPeriod, key: string, now = new Date()): [string, string][] {
   const { start, end } = periodRange(days, now);
   const property = answerProperty(key);
-  const onboarding = [eventFilter("step_count", "greater", "0"), freshnessFilter(now.getTime())];
+  const onboarding = [eventFilter("step_count", "greater", "0"), PRODUCTION_SITE, freshnessFilter(now.getTime())];
   return segmentationParams(
     [
       { event_type: "_all", filters: onboarding, group_by: [{ type: "user", value: property }] },
@@ -538,7 +656,9 @@ export function screenTimeQuery(days: OnboardingStatsPeriod, number: number, las
   const { start, end } = periodRange(days, now);
   const fresh = freshnessFilter(now.getTime());
   const screen = number === 0 ? landingViews(fresh) : screenEvent(number, fresh);
-  const after = last ? { event_type: ANALYTICS_EVENTS.onboardingCompleted } : screenEvent(number + 1, fresh);
+  const after = last
+    ? { event_type: ANALYTICS_EVENTS.onboardingCompleted, filters: onProductionSite(ANALYTICS_EVENTS.onboardingCompleted) }
+    : screenEvent(number + 1, fresh);
   return funnelParams([screen, after], start, end, humanVisitors(now));
 }
 
@@ -574,4 +694,17 @@ export async function readOnboardingScreen(
     answers: answers.map((entry) => entry.answer),
     computedAt: new Date(Math.min(time.at, ...answers.map((entry) => entry.at))).toISOString(),
   };
+}
+
+/**
+ * A step after the onboarding (`step`: its index in AFTER_ONBOARDING_STEPS) per kind of device over the
+ * period, read when its drawer opens: grouped by device, these queries would cost too much to run for
+ * every step with the page's figures. Kept a few minutes.
+ */
+export async function readOnboardingStepDevices(days: OnboardingStatsPeriod, step: number): Promise<AdminOnboardingStepDevices> {
+  const entry = await keptOrComputed(stepDevicesCache, `${days}:${step}`, async () => {
+    const bodies = await Promise.all(afterStepDevicesQueries(days, step).map((query) => queryAmplitude(query.path, query.params)));
+    return { devices: read(() => readAfterStepDevices(step, bodies)) };
+  });
+  return { devices: entry.devices, computedAt: new Date(entry.at).toISOString() };
 }
